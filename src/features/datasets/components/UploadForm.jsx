@@ -241,8 +241,20 @@ export default function UploadForm({
       )}
 
       <div className="flex justify-between items-center mt-10 pt-6 border-t border-[#E3E1DA]">
-        <button type="button" className="text-gray-500 text-base font-semibold" onClick={onBack}>← Back</button>
-        <button type="submit" disabled={isSubmitting} className="bg-[#A67A0D] hover:bg-[#8f690b] text-white rounded-md px-7 py-3.5 text-base font-semibold disabled:opacity-60">{isSubmitting ? "Uploading…" : "Continue →"}</button>
+        {onBack ? (
+          <button type="button" className="text-gray-500 text-base font-semibold" onClick={onBack}>
+            ← Back
+          </button>
+        ) : (
+          <div />
+        )}
+        <button
+          type="submit"
+          disabled={isSubmitting}
+          className="bg-[#A67A0D] hover:bg-[#8f690b] text-white rounded-md px-7 py-3.5 text-base font-semibold disabled:opacity-60"
+        >
+          {isSubmitting ? "Uploading…" : "Continue →"}
+        </button>
       </div>
     </form>
   );

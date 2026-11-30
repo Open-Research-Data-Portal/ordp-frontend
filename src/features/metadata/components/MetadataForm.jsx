@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import FormField from "../../../components/FormField";
 import TagInput from "../../../components/TagInput";
+import AiSuggestedBadge from "../../../components/AiSuggestedBadge";
 import * as datasetsApi from "../../datasets/hooks/datasetsApi";
 
 const DATA_FORMATS = [
@@ -38,7 +39,15 @@ const CHARACTERISTICS = [
   "Other",
 ];
 
-export default function MetadataForm({ initialValues = {}, onNext, onBack, isSubmitting = false, submitError = null }) {
+export default function MetadataForm({
+  initialValues = {},
+  onNext,
+  onBack,
+  isSubmitting = false,
+  submitError = null,
+  aiSuggestedFields = {},
+  isReadOnly = false,
+}) {
   const [categories, setCategories] = useState([]);
   const [categoryId, setCategoryId] = useState(initialValues.category_id || "");
   const [otherCategory, setOtherCategory] = useState(initialValues.other_category || "");
@@ -48,6 +57,32 @@ export default function MetadataForm({ initialValues = {}, onNext, onBack, isSub
   const [keywords, setKeywords] = useState(initialValues.keywords || []);
   const [dataFormats, setDataFormats] = useState(initialValues.dataFormats || []);
   const [characteristics, setCharacteristics] = useState(initialValues.characteristics || []);
+
+  useEffect(() => {
+    if (initialValues.keywords && Array.isArray(initialValues.keywords)) {
+      setKeywords(initialValues.keywords);
+    }
+    if (initialValues.dataFormats && Array.isArray(initialValues.dataFormats)) {
+      setDataFormats(initialValues.dataFormats);
+    }
+    if (initialValues.characteristics && Array.isArray(initialValues.characteristics)) {
+      setCharacteristics(initialValues.characteristics);
+    }
+    if (initialValues.category_id) setCategoryId(initialValues.category_id);
+    if (initialValues.other_category) setOtherCategory(initialValues.other_category);
+    if (initialValues.instancesRepresent !== undefined) setInstancesRepresent(initialValues.instancesRepresent || "");
+    if (initialValues.collectionMethod !== undefined) setCollectionMethod(initialValues.collectionMethod || "");
+    if (initialValues.preprocessingSteps !== undefined) setPreprocessingSteps(initialValues.preprocessingSteps || "");
+  }, [
+    initialValues.keywords,
+    initialValues.dataFormats,
+    initialValues.characteristics,
+    initialValues.category_id,
+    initialValues.other_category,
+    initialValues.instancesRepresent,
+    initialValues.collectionMethod,
+    initialValues.preprocessingSteps,
+  ]);
 
   // Tabular-specific — only shown when "Tabular" is selected
   const [numInstances, setNumInstances] = useState(initialValues.numInstances || "");
@@ -105,6 +140,12 @@ export default function MetadataForm({ initialValues = {}, onNext, onBack, isSub
   };
 
   const selectedCategory = categories.find((c) => String(c.id) === String(categoryId));
+
+  const sensitiveColsHint =
+    aiSuggestedFields?.sensitive_data_hint?.value ||
+    aiSuggestedFields?.sensitiveDataHint?.value ||
+    initialValues?.sensitiveDataHint ||
+    [];
 
   const [isAddingCategory, setIsAddingCategory] = useState(false);
 
@@ -223,7 +264,17 @@ export default function MetadataForm({ initialValues = {}, onNext, onBack, isSub
       <section className={sectionClass}>
         <h2 className={sectionTitleClass}>Core Metadata</h2>
         <div className="grid grid-cols-2 gap-6">
-          <FormField label="Category" required>
+          <FormField
+            label="Category"
+            required
+            badge={
+              (aiSuggestedFields?.category?.suggested || aiSuggestedFields?.categoryId?.suggested) && (
+                <AiSuggestedBadge
+                  evidence={aiSuggestedFields?.category?.evidence || aiSuggestedFields?.categoryId?.evidence}
+                />
+              )
+            }
+          >
             <select
               value={categoryId}
               onChange={(e) => {
@@ -335,10 +386,31 @@ export default function MetadataForm({ initialValues = {}, onNext, onBack, isSub
         )}
 
 
-        <TagInput label="Keywords / Tags" required tags={keywords} onChange={setKeywords} placeholder="+ Add keyword" />
+        <TagInput
+          label="Keywords / Tags"
+          required
+          badge={
+            (aiSuggestedFields?.keywords?.suggested || aiSuggestedFields?.keywords) && (
+              <AiSuggestedBadge evidence={aiSuggestedFields?.keywords?.evidence} />
+            )
+          }
+          tags={keywords}
+          onChange={setKeywords}
+          placeholder="+ Add keyword"
+        />
         <p className="-mt-4 mb-6 text-sm text-gray-500">At least 3 keywords recommended. Press Enter to add a tag.</p>
 
-        <FormField label="Data Format (Select all that apply)" required>
+        <FormField
+          label="Data Format (Select all that apply)"
+          required
+          badge={
+            (aiSuggestedFields?.dataFormats?.suggested || aiSuggestedFields?.data_format?.suggested) && (
+              <AiSuggestedBadge
+                evidence={aiSuggestedFields?.dataFormats?.evidence || aiSuggestedFields?.data_format?.evidence}
+              />
+            )
+          }
+        >
           <div className="grid grid-cols-3 gap-3">
             {DATA_FORMATS.map((f) => (
               <label key={f} className={checkboxLabelClass}>
@@ -359,7 +431,16 @@ export default function MetadataForm({ initialValues = {}, onNext, onBack, isSub
       <section className={sectionClass}>
         <h2 className={sectionTitleClass}>Dataset Characteristics</h2>
 
-        <FormField label="Dataset Characteristics (Optional)">
+        <FormField
+          label="Dataset Characteristics (Optional)"
+          badge={
+            (aiSuggestedFields?.characteristics?.suggested || aiSuggestedFields?.dataset_characteristics?.suggested) && (
+              <AiSuggestedBadge
+                evidence={aiSuggestedFields?.characteristics?.evidence || aiSuggestedFields?.dataset_characteristics?.evidence}
+              />
+            )
+          }
+        >
           <div className="grid grid-cols-3 gap-3">
             {CHARACTERISTICS.map((c) => (
               <label key={c} className={checkboxLabelClass}>
@@ -431,20 +512,40 @@ export default function MetadataForm({ initialValues = {}, onNext, onBack, isSub
       <section className={sectionClass}>
         <h2 className={sectionTitleClass}>Additional Metadata</h2>
 
-        <FormField label="What do the instances represent? (Optional)">
+        <FormField
+          label="What do the instances represent? (Optional)"
+          badge={
+            (aiSuggestedFields?.instancesRepresent?.suggested || aiSuggestedFields?.instances_represent?.suggested) && (
+              <AiSuggestedBadge
+                evidence={aiSuggestedFields?.instancesRepresent?.evidence || aiSuggestedFields?.instances_represent?.evidence}
+              />
+            )
+          }
+        >
           <textarea
             value={instancesRepresent}
             onChange={(e) => setInstancesRepresent(e.target.value)}
+            disabled={isReadOnly}
             placeholder="e.g., documents, photos, people, countries, sensor readings…"
             className={`${inputClass} resize-y`}
             rows={2}
           />
         </FormField>
 
-        <FormField label="How the data were collected / generated (Optional)">
+        <FormField
+          label="How the data were collected / generated (Optional)"
+          badge={
+            (aiSuggestedFields?.collectionMethod?.suggested || aiSuggestedFields?.data_collection?.suggested) && (
+              <AiSuggestedBadge
+                evidence={aiSuggestedFields?.collectionMethod?.evidence || aiSuggestedFields?.data_collection?.evidence}
+              />
+            )
+          }
+        >
           <textarea
             value={collectionMethod}
             onChange={(e) => setCollectionMethod(e.target.value)}
+            disabled={isReadOnly}
             placeholder="1–3 sentences describing the collection or generation method…"
             className={`${inputClass} resize-y`}
             rows={3}
@@ -455,16 +556,30 @@ export default function MetadataForm({ initialValues = {}, onNext, onBack, isSub
           <textarea
             value={recommendedSplits}
             onChange={(e) => setRecommendedSplits(e.target.value)}
+            disabled={isReadOnly}
             placeholder="e.g., training (70%), validation (15%), testing (15%)…"
             className={`${inputClass} resize-y`}
             rows={2}
           />
         </FormField>
 
+        {sensitiveColsHint && sensitiveColsHint.length > 0 && (
+          <div className="mb-4 p-3.5 bg-amber-50 border border-amber-200/90 rounded-lg flex items-start gap-2.5 text-xs text-amber-900 animate-fade-in-up">
+            <span className="text-amber-600 text-sm shrink-0">⚠️</span>
+            <div>
+              <span className="font-semibold">Sensitive data check: </span>
+              <span>
+                Column(s) <strong className="font-mono">{sensitiveColsHint.join(", ")}</strong> may contain personal or identifying data. Please review your dataset and disclose any sensitive data below.
+              </span>
+            </div>
+          </div>
+        )}
+
         <FormField label="Sensitive Data Disclosure (Optional)">
           <textarea
             value={sensitiveData}
             onChange={(e) => setSensitiveData(e.target.value)}
+            disabled={isReadOnly}
             placeholder="e.g., racial or ethnic origin, sexual orientation, religious beliefs, political opinions, or union memberships…"
             className={`${inputClass} resize-y`}
             rows={3}
@@ -472,10 +587,20 @@ export default function MetadataForm({ initialValues = {}, onNext, onBack, isSub
         </FormField>
 
         <div className="grid grid-cols-2 gap-6">
-          <FormField label="Data Preprocessing Performed (Optional)">
+          <FormField
+            label="Data Preprocessing Performed (Optional)"
+            badge={
+              (aiSuggestedFields?.preprocessingSteps?.suggested || aiSuggestedFields?.preprocessing?.suggested) && (
+                <AiSuggestedBadge
+                  evidence={aiSuggestedFields?.preprocessingSteps?.evidence || aiSuggestedFields?.preprocessing?.evidence}
+                />
+              )
+            }
+          >
             <textarea
               value={preprocessingSteps}
               onChange={(e) => setPreprocessingSteps(e.target.value)}
+              disabled={isReadOnly}
               placeholder="e.g., tokenization, discretization, removal of instances, processing of missing values…"
               className={`${inputClass} resize-y`}
               rows={3}
@@ -485,6 +610,7 @@ export default function MetadataForm({ initialValues = {}, onNext, onBack, isSub
             <textarea
               value={citationNotes}
               onChange={(e) => setCitationNotes(e.target.value)}
+              disabled={isReadOnly}
               placeholder="Any further context, plus preferred citation format if the dataset is made public…"
               className={`${inputClass} resize-y`}
               rows={3}
@@ -512,7 +638,7 @@ export default function MetadataForm({ initialValues = {}, onNext, onBack, isSub
 
       <div className="flex justify-between items-center mt-10 pt-6 border-t border-[#E3E1DA]">
         <button type="button" className="text-gray-500 text-base font-semibold" onClick={onBack}>← Back</button>
-        <button type="submit" disabled={isSubmitting} className="bg-[#A67A0D] hover:bg-[#8f690b] text-white rounded-md px-7 py-3.5 text-base font-semibold disabled:opacity-60">{isSubmitting ? "Saving…" : "Continue →"}</button>
+        <button type="submit" disabled={isSubmitting || isReadOnly} className="bg-[#A67A0D] hover:bg-[#8f690b] text-white rounded-md px-7 py-3.5 text-base font-semibold disabled:opacity-60">{isSubmitting ? "Saving…" : "Continue →"}</button>
       </div>
     </form>
   );

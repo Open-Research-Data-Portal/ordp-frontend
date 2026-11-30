@@ -1,6 +1,7 @@
 import { useState, useEffect } from "react";
 import FormField from "../../../components/FormField";
 import TagInput from "../../../components/TagInput";
+import AiSuggestedBadge from "../../../components/AiSuggestedBadge";
 import { useAuth } from "../../../context/useAuth";
 import * as datasetsApi from "../hooks/datasetsApi";
 
@@ -26,7 +27,16 @@ const LANGUAGE_OPTIONS = [
   { value: "Not Applicable", label: "Not Applicable" },
 ];
 
-export default function DetailsForm({ initialValues = {}, onNext, onInvite, isSubmitting, submitError }) {
+export default function DetailsForm({
+  initialValues = {},
+  onNext,
+  onBack,
+  onInvite,
+  isSubmitting,
+  submitError,
+  aiSuggestedFields = {},
+  isReadOnly = false,
+}) {
   const { user } = useAuth();
 
   const [title, setTitle] = useState(initialValues.title || "");
@@ -46,6 +56,29 @@ export default function DetailsForm({ initialValues = {}, onNext, onInvite, isSu
   const [geographicCoverage, setGeographicCoverage] = useState(initialValues.geographicCoverage || "");
   const [temporalCoverage, setTemporalCoverage] = useState(initialValues.temporalCoverage || "");
   const [localError, setLocalError] = useState("");
+
+  useEffect(() => {
+    if (initialValues.title !== undefined) setTitle(initialValues.title || "");
+    if (initialValues.description !== undefined) setDescription(initialValues.description || "");
+    if (initialValues.language) setLanguage(initialValues.language);
+    if (initialValues.languageId || initialValues.language_id) {
+      setLanguageId(initialValues.languageId || initialValues.language_id);
+    }
+    if (initialValues.coAuthors) setCoAuthors(initialValues.coAuthors);
+    if (initialValues.relatedResources) setRelatedResources(initialValues.relatedResources);
+    if (initialValues.geographicCoverage !== undefined) setGeographicCoverage(initialValues.geographicCoverage || "");
+    if (initialValues.temporalCoverage !== undefined) setTemporalCoverage(initialValues.temporalCoverage || "");
+  }, [
+    initialValues.title,
+    initialValues.description,
+    initialValues.language,
+    initialValues.languageId,
+    initialValues.language_id,
+    initialValues.coAuthors,
+    initialValues.relatedResources,
+    initialValues.geographicCoverage,
+    initialValues.temporalCoverage,
+  ]);
 
   useEffect(() => {
     let active = true;
@@ -163,20 +196,57 @@ export default function DetailsForm({ initialValues = {}, onNext, onInvite, isSu
         Provide core information about your research dataset to help others discover and cite your work.
       </p>
 
-      <FormField label="Dataset Title" required>
-        <input type="text" value={title} onChange={(e) => setTitle(e.target.value)}
-          placeholder="e.g., Seismic Activity Patterns in Northern Ethiopia 2020-2023" className={inputClass} />
+      <FormField
+        label="Dataset Title"
+        required
+        badge={
+          (aiSuggestedFields?.title?.suggested || (aiSuggestedFields?.title && typeof aiSuggestedFields.title !== "object")) && (
+            <AiSuggestedBadge evidence={aiSuggestedFields?.title?.evidence} />
+          )
+        }
+      >
+        <input
+          type="text"
+          value={title}
+          onChange={(e) => setTitle(e.target.value)}
+          disabled={isReadOnly}
+          placeholder="e.g., Seismic Activity Patterns in Northern Ethiopia 2020-2023"
+          className={inputClass}
+        />
       </FormField>
 
-      <FormField label="Short Description" required hint={`${description.length} / 500`}>
-        <textarea value={description} onChange={(e) => setDescription(e.target.value.slice(0, 500))}
+      <FormField
+        label="Short Description"
+        required
+        hint={`${description.length} / 500`}
+        badge={
+          (aiSuggestedFields?.description?.suggested || (aiSuggestedFields?.description && typeof aiSuggestedFields.description !== "object")) && (
+            <AiSuggestedBadge evidence={aiSuggestedFields?.description?.evidence} />
+          )
+        }
+      >
+        <textarea
+          value={description}
+          onChange={(e) => setDescription(e.target.value.slice(0, 500))}
+          disabled={isReadOnly}
           placeholder="Briefly describe the dataset's scope, methodology, and key characteristics..."
-          className={`${inputClass} resize-y`} rows={5} />
+          className={`${inputClass} resize-y`}
+          rows={5}
+        />
       </FormField>
 
-      <FormField label="Language" required>
+      <FormField
+        label="Language"
+        required
+        badge={
+          (aiSuggestedFields?.language?.suggested || (aiSuggestedFields?.language && typeof aiSuggestedFields.language !== "object")) && (
+            <AiSuggestedBadge evidence={aiSuggestedFields?.language?.evidence} />
+          )
+        }
+      >
         <select
           value={languageId || language}
+          disabled={isReadOnly}
           onChange={(e) => {
             const val = e.target.value;
             const match = languagesList.find(
@@ -350,20 +420,40 @@ export default function DetailsForm({ initialValues = {}, onNext, onInvite, isSu
       </p>
 
       <div className="grid grid-cols-2 gap-6">
-        <FormField label="Geographic Coverage (Optional)">
+        <FormField
+          label="Geographic Coverage (Optional)"
+          badge={
+            (aiSuggestedFields?.geographicCoverage?.suggested || aiSuggestedFields?.geographic_coverage?.suggested) && (
+              <AiSuggestedBadge
+                evidence={aiSuggestedFields?.geographicCoverage?.evidence || aiSuggestedFields?.geographic_coverage?.evidence}
+              />
+            )
+          }
+        >
           <input
             type="text"
             value={geographicCoverage}
             onChange={(e) => setGeographicCoverage(e.target.value)}
+            disabled={isReadOnly}
             placeholder="e.g., Ethiopia / Addis Ababa / International / Not applicable"
             className={inputClass}
           />
         </FormField>
-        <FormField label="Temporal Coverage (Optional)">
+        <FormField
+          label="Temporal Coverage (Optional)"
+          badge={
+            (aiSuggestedFields?.temporalCoverage?.suggested || aiSuggestedFields?.temporal_coverage?.suggested) && (
+              <AiSuggestedBadge
+                evidence={aiSuggestedFields?.temporalCoverage?.evidence || aiSuggestedFields?.temporal_coverage?.evidence}
+              />
+            )
+          }
+        >
           <input
             type="text"
             value={temporalCoverage}
             onChange={(e) => setTemporalCoverage(e.target.value)}
+            disabled={isReadOnly}
             placeholder="e.g., 2010–2023 or Not time-bound"
             className={inputClass}
           />
@@ -383,9 +473,19 @@ export default function DetailsForm({ initialValues = {}, onNext, onInvite, isSu
         </div>
       )}
 
-      <div className="flex justify-end mt-10 pt-6 border-t border-[#E3E1DA]">
-        <button type="submit" disabled={isSubmitting}
-          className="bg-[#A67A0D] hover:bg-[#8f690b] text-white rounded-md px-7 py-3.5 text-base font-semibold disabled:opacity-60">
+      <div className="flex justify-between items-center mt-10 pt-6 border-t border-[#E3E1DA]">
+        {onBack ? (
+          <button type="button" className="text-gray-500 text-base font-semibold" onClick={onBack}>
+            ← Back
+          </button>
+        ) : (
+          <div />
+        )}
+        <button
+          type="submit"
+          disabled={isSubmitting || isReadOnly}
+          className="bg-[#A67A0D] hover:bg-[#8f690b] text-white rounded-md px-7 py-3.5 text-base font-semibold disabled:opacity-60"
+        >
           {isSubmitting ? "Saving…" : "Continue →"}
         </button>
       </div>

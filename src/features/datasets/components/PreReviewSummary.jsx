@@ -10,6 +10,7 @@ import {
   Shield,
 } from "lucide-react";
 import { FileAnalysisBadge } from "../../../components/files";
+import AiSuggestedBadge from "../../../components/AiSuggestedBadge";
 
 export default function PreReviewSummary({
   formData = {},
@@ -18,13 +19,15 @@ export default function PreReviewSummary({
   onSaveDraft,
   isSubmitting = false,
   submitError = null,
+  aiSuggestedFields = {},
+  isReadOnly = false,
 }) {
   const details = formData.details || {};
   const metadata = formData.metadata || {};
   const upload = formData.upload || {};
 
   const files = (upload.files || []).filter((e) => e.file || e.name);
-  const totalSizeBytes = files.reduce((acc, f) => acc + (f.file?.size || 0), 0);
+  const totalSizeBytes = files.reduce((acc, f) => acc + (f.file?.size || f.size || 0), 0);
   const totalSizeLabel = totalSizeBytes > 0 ? (totalSizeBytes / (1024 * 1024)).toFixed(2) + " MB" : "—";
 
   return (
@@ -56,162 +59,22 @@ export default function PreReviewSummary({
 
       {/* Summary Content Grid */}
       <div className="space-y-6 my-8">
-        {/* Section 1: Core Details */}
-        <section className="bg-[#FAF9F5] border border-slate-200/80 rounded-xl p-5 relative group hover:border-gold/40 transition">
-          <div className="flex items-center justify-between mb-3">
-            <div className="flex items-center gap-2 text-navy font-bold text-sm sm:text-base">
-              <FileText className="w-4 h-4 text-gold" />
-              <span>1. Dataset Details</span>
-            </div>
-            <button
-              type="button"
-              onClick={() => onEditStep?.(1)}
-              className="inline-flex items-center gap-1 text-xs font-semibold text-gold-dark hover:text-navy bg-white border border-slate-200 hover:border-gold rounded-lg px-2.5 py-1 transition cursor-pointer"
-            >
-              <Edit3 className="w-3 h-3" /> Edit Details
-            </button>
-          </div>
-          <div className="space-y-2.5 text-xs sm:text-sm">
-            <div>
-              <span className="text-gray-400 block text-[11px] uppercase font-semibold">Title</span>
-              <span className="font-semibold text-navy text-sm sm:text-base">{details.title || "Untitled Dataset"}</span>
-            </div>
-            <div>
-              <span className="text-gray-400 block text-[11px] uppercase font-semibold">Short Description</span>
-              <p className="text-gray-700 whitespace-pre-wrap leading-relaxed">
-                {details.description || "No description provided."}
-              </p>
-            </div>
-            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 pt-2">
-              <div>
-                <span className="text-gray-400 block text-[11px] uppercase font-semibold">Language</span>
-                <span className="font-medium text-slate-800">{details.language || "Not Applicable"}</span>
-              </div>
-              <div>
-                <span className="text-gray-400 block text-[11px] uppercase font-semibold">Geographic Coverage</span>
-                <span className="font-medium text-slate-800">{details.geographicCoverage || "—"}</span>
-              </div>
-              <div>
-                <span className="text-gray-400 block text-[11px] uppercase font-semibold">Temporal Coverage</span>
-                <span className="font-medium text-slate-800">{details.temporalCoverage || "—"}</span>
-              </div>
-            </div>
-            {Array.isArray(details.coAuthors) && details.coAuthors.length > 0 && (
-              <div className="pt-2">
-                <span className="text-gray-400 block text-[11px] uppercase font-semibold mb-1">Co-Author(s)</span>
-                <div className="flex flex-wrap gap-1.5">
-                  {details.coAuthors.map((author) => (
-                    <span key={author} className="px-2.5 py-0.5 rounded-md bg-white border border-slate-200 text-xs text-navy font-medium">
-                      {author}
-                    </span>
-                  ))}
-                </div>
-              </div>
-            )}
-            {Array.isArray(details.relatedResources) && details.relatedResources.length > 0 && (
-              <div className="pt-2">
-                <span className="text-gray-400 block text-[11px] uppercase font-semibold mb-1">Related Resources</span>
-                <div className="flex flex-wrap gap-1.5">
-                  {details.relatedResources.map((res) => (
-                    <span key={res} className="px-2.5 py-0.5 rounded-md bg-white border border-slate-200 text-xs text-slate-700 font-mono">
-                      {res}
-                    </span>
-                  ))}
-                </div>
-              </div>
-            )}
-          </div>
-        </section>
-
-        {/* Section 2: Metadata & Subject Classification */}
-        <section className="bg-[#FAF9F5] border border-slate-200/80 rounded-xl p-5 relative group hover:border-gold/40 transition">
-          <div className="flex items-center justify-between mb-3">
-            <div className="flex items-center gap-2 text-navy font-bold text-sm sm:text-base">
-              <Tag className="w-4 h-4 text-gold" />
-              <span>2. Metadata & Classification</span>
-            </div>
-            <button
-              type="button"
-              onClick={() => onEditStep?.(2)}
-              className="inline-flex items-center gap-1 text-xs font-semibold text-gold-dark hover:text-navy bg-white border border-slate-200 hover:border-gold rounded-lg px-2.5 py-1 transition cursor-pointer"
-            >
-              <Edit3 className="w-3 h-3" /> Edit Metadata
-            </button>
-          </div>
-          <div className="space-y-3 text-xs sm:text-sm">
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-              <div>
-                <span className="text-gray-400 block text-[11px] uppercase font-semibold">Primary Category</span>
-                <span className="font-semibold text-navy">{metadata.other_category || metadata.category_name || metadata.category_id || "General Research"}</span>
-              </div>
-              <div>
-                <span className="text-gray-400 block text-[11px] uppercase font-semibold">Academic Subject</span>
-                <span className="font-medium text-slate-800">{metadata.subject_name || metadata.subject_id || "—"}</span>
-              </div>
-            </div>
-            {Array.isArray(metadata.keywords) && metadata.keywords.length > 0 && (
-              <div>
-                <span className="text-gray-400 block text-[11px] uppercase font-semibold mb-1">Keywords</span>
-                <div className="flex flex-wrap gap-1.5">
-                  {metadata.keywords.map((kw) => (
-                    <span key={kw} className="px-2.5 py-0.5 rounded-md bg-gold/15 text-gold-dark text-xs font-semibold">
-                      #{kw}
-                    </span>
-                  ))}
-                </div>
-              </div>
-            )}
-            {Array.isArray(metadata.characteristics) && metadata.characteristics.length > 0 && (
-              <div>
-                <span className="text-gray-400 block text-[11px] uppercase font-semibold mb-1">Dataset Characteristics</span>
-                <div className="flex flex-wrap gap-1.5">
-                  {metadata.characteristics.map((c) => (
-                    <span key={c} className="px-2.5 py-0.5 rounded-md bg-white border border-slate-200 text-xs text-slate-700">
-                      {c}
-                    </span>
-                  ))}
-                </div>
-              </div>
-            )}
-            {(metadata.collectionMethod || metadata.instancesRepresent || metadata.recommendedSplits) && (
-              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 pt-1 border-t border-slate-200/60">
-                {metadata.collectionMethod && (
-                  <div>
-                    <span className="text-gray-400 block text-[11px] uppercase font-semibold">Collection Method</span>
-                    <span className="text-slate-700">{metadata.collectionMethod}</span>
-                  </div>
-                )}
-                {metadata.instancesRepresent && (
-                  <div>
-                    <span className="text-gray-400 block text-[11px] uppercase font-semibold">Instances Represent</span>
-                    <span className="text-slate-700">{metadata.instancesRepresent}</span>
-                  </div>
-                )}
-                {metadata.recommendedSplits && (
-                  <div>
-                    <span className="text-gray-400 block text-[11px] uppercase font-semibold">Recommended Splits</span>
-                    <span className="text-slate-700">{metadata.recommendedSplits}</span>
-                  </div>
-                )}
-              </div>
-            )}
-          </div>
-        </section>
-
-        {/* Section 3: Uploaded Files & Visibility */}
+        {/* Section 1: Uploaded Files & Visibility */}
         <section className="bg-[#FAF9F5] border border-slate-200/80 rounded-xl p-5 relative group hover:border-gold/40 transition">
           <div className="flex items-center justify-between mb-3">
             <div className="flex items-center gap-2 text-navy font-bold text-sm sm:text-base">
               <UploadCloud className="w-4 h-4 text-gold" />
-              <span>3. Files & Visibility</span>
+              <span>1. Files & Visibility</span>
             </div>
-            <button
-              type="button"
-              onClick={() => onEditStep?.(3)}
-              className="inline-flex items-center gap-1 text-xs font-semibold text-gold-dark hover:text-navy bg-white border border-slate-200 hover:border-gold rounded-lg px-2.5 py-1 transition cursor-pointer"
-            >
-              <Edit3 className="w-3 h-3" /> Edit Files
-            </button>
+            {!isReadOnly && onEditStep && (
+              <button
+                type="button"
+                onClick={() => onEditStep(1)}
+                className="inline-flex items-center gap-1 text-xs font-semibold text-gold-dark hover:text-navy bg-white border border-slate-200 hover:border-gold rounded-lg px-2.5 py-1 transition cursor-pointer"
+              >
+                <Edit3 className="w-3 h-3" /> Edit Files
+              </button>
+            )}
           </div>
           <div className="space-y-3 text-xs sm:text-sm">
             <div className="flex items-center justify-between">
@@ -266,6 +129,239 @@ export default function PreReviewSummary({
           </div>
         </section>
 
+        {/* Section 2: Core Details */}
+        <section className="bg-[#FAF9F5] border border-slate-200/80 rounded-xl p-5 relative group hover:border-gold/40 transition">
+          <div className="flex items-center justify-between mb-3">
+            <div className="flex items-center gap-2 text-navy font-bold text-sm sm:text-base">
+              <FileText className="w-4 h-4 text-gold" />
+              <span>2. Dataset Details</span>
+            </div>
+            {!isReadOnly && onEditStep && (
+              <button
+                type="button"
+                onClick={() => onEditStep(2)}
+                className="inline-flex items-center gap-1 text-xs font-semibold text-gold-dark hover:text-navy bg-white border border-slate-200 hover:border-gold rounded-lg px-2.5 py-1 transition cursor-pointer"
+              >
+                <Edit3 className="w-3 h-3" /> Edit Details
+              </button>
+            )}
+          </div>
+          <div className="space-y-2.5 text-xs sm:text-sm">
+            <div>
+              <div className="flex items-center gap-2">
+                <span className="text-gray-400 block text-[11px] uppercase font-semibold">Title</span>
+                {(aiSuggestedFields?.title?.suggested || aiSuggestedFields?.title) && (
+                  <AiSuggestedBadge evidence={aiSuggestedFields?.title?.evidence} />
+                )}
+              </div>
+              <span className="font-semibold text-navy text-sm sm:text-base">{details.title || "Untitled Dataset"}</span>
+            </div>
+            <div>
+              <div className="flex items-center gap-2">
+                <span className="text-gray-400 block text-[11px] uppercase font-semibold">Short Description</span>
+                {(aiSuggestedFields?.description?.suggested || aiSuggestedFields?.description) && (
+                  <AiSuggestedBadge evidence={aiSuggestedFields?.description?.evidence} />
+                )}
+              </div>
+              <p className="text-gray-700 whitespace-pre-wrap leading-relaxed">
+                {details.description || "No description provided."}
+              </p>
+            </div>
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 pt-2">
+              <div>
+                <div className="flex items-center gap-2">
+                  <span className="text-gray-400 block text-[11px] uppercase font-semibold">Language</span>
+                  {(aiSuggestedFields?.language?.suggested || aiSuggestedFields?.language) && (
+                    <AiSuggestedBadge evidence={aiSuggestedFields?.language?.evidence} />
+                  )}
+                </div>
+                <span className="font-medium text-slate-800">{details.language || "Not Applicable"}</span>
+              </div>
+              <div>
+                <div className="flex items-center gap-2">
+                  <span className="text-gray-400 block text-[11px] uppercase font-semibold">Geographic Coverage</span>
+                  {(aiSuggestedFields?.geographicCoverage?.suggested || aiSuggestedFields?.geographic_coverage?.suggested) && (
+                    <AiSuggestedBadge
+                      evidence={aiSuggestedFields?.geographicCoverage?.evidence || aiSuggestedFields?.geographic_coverage?.evidence}
+                    />
+                  )}
+                </div>
+                <span className="font-medium text-slate-800">{details.geographicCoverage || "—"}</span>
+              </div>
+              <div>
+                <div className="flex items-center gap-2">
+                  <span className="text-gray-400 block text-[11px] uppercase font-semibold">Temporal Coverage</span>
+                  {(aiSuggestedFields?.temporalCoverage?.suggested || aiSuggestedFields?.temporal_coverage?.suggested) && (
+                    <AiSuggestedBadge
+                      evidence={aiSuggestedFields?.temporalCoverage?.evidence || aiSuggestedFields?.temporal_coverage?.evidence}
+                    />
+                  )}
+                </div>
+                <span className="font-medium text-slate-800">{details.temporalCoverage || "—"}</span>
+              </div>
+            </div>
+            {Array.isArray(details.coAuthors) && details.coAuthors.length > 0 && (
+              <div className="pt-2">
+                <span className="text-gray-400 block text-[11px] uppercase font-semibold mb-1">Co-Author(s)</span>
+                <div className="flex flex-wrap gap-1.5">
+                  {details.coAuthors.map((author) => (
+                    <span key={author} className="px-2.5 py-0.5 rounded-md bg-white border border-slate-200 text-xs text-navy font-medium">
+                      {author}
+                    </span>
+                  ))}
+                </div>
+              </div>
+            )}
+            {Array.isArray(details.relatedResources) && details.relatedResources.length > 0 && (
+              <div className="pt-2">
+                <span className="text-gray-400 block text-[11px] uppercase font-semibold mb-1">Related Resources</span>
+                <div className="flex flex-wrap gap-1.5">
+                  {details.relatedResources.map((res) => (
+                    <span key={res} className="px-2.5 py-0.5 rounded-md bg-white border border-slate-200 text-xs text-slate-700 font-mono">
+                      {res}
+                    </span>
+                  ))}
+                </div>
+              </div>
+            )}
+          </div>
+        </section>
+
+        {/* Section 3: Metadata & Subject Classification */}
+        <section className="bg-[#FAF9F5] border border-slate-200/80 rounded-xl p-5 relative group hover:border-gold/40 transition">
+          <div className="flex items-center justify-between mb-3">
+            <div className="flex items-center gap-2 text-navy font-bold text-sm sm:text-base">
+              <Tag className="w-4 h-4 text-gold" />
+              <span>3. Metadata & Classification</span>
+            </div>
+            {!isReadOnly && onEditStep && (
+              <button
+                type="button"
+                onClick={() => onEditStep(3)}
+                className="inline-flex items-center gap-1 text-xs font-semibold text-gold-dark hover:text-navy bg-white border border-slate-200 hover:border-gold rounded-lg px-2.5 py-1 transition cursor-pointer"
+              >
+                <Edit3 className="w-3 h-3" /> Edit Metadata
+              </button>
+            )}
+          </div>
+          <div className="space-y-3 text-xs sm:text-sm">
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <div>
+                <div className="flex items-center gap-2">
+                  <span className="text-gray-400 block text-[11px] uppercase font-semibold">Primary Category</span>
+                  {(aiSuggestedFields?.category?.suggested || aiSuggestedFields?.category) && (
+                    <AiSuggestedBadge evidence={aiSuggestedFields?.category?.evidence} />
+                  )}
+                </div>
+                <span className="font-semibold text-navy">{metadata.other_category || metadata.category_name || metadata.category_id || "General Research"}</span>
+              </div>
+              <div>
+                <div className="flex items-center gap-2">
+                  <span className="text-gray-400 block text-[11px] uppercase font-semibold">Academic Subject</span>
+                  {(aiSuggestedFields?.academic_subject?.suggested || aiSuggestedFields?.academic_subject) && (
+                    <AiSuggestedBadge evidence={aiSuggestedFields?.academic_subject?.evidence} />
+                  )}
+                </div>
+                <span className="font-medium text-slate-800">{metadata.subject_name || metadata.subject_id || "—"}</span>
+              </div>
+            </div>
+            {Array.isArray(metadata.keywords) && metadata.keywords.length > 0 && (
+              <div>
+                <div className="flex items-center gap-2 mb-1">
+                  <span className="text-gray-400 block text-[11px] uppercase font-semibold">Keywords</span>
+                  {(aiSuggestedFields?.keywords?.suggested || aiSuggestedFields?.keywords) && (
+                    <AiSuggestedBadge evidence={aiSuggestedFields?.keywords?.evidence} />
+                  )}
+                </div>
+                <div className="flex flex-wrap gap-1.5">
+                  {metadata.keywords.map((kw) => (
+                    <span key={kw} className="px-2.5 py-0.5 rounded-md bg-gold/15 text-gold-dark text-xs font-semibold">
+                      #{kw}
+                    </span>
+                  ))}
+                </div>
+              </div>
+            )}
+            {Array.isArray(metadata.dataFormats) && metadata.dataFormats.length > 0 && (
+              <div>
+                <div className="flex items-center gap-2 mb-1">
+                  <span className="text-gray-400 block text-[11px] uppercase font-semibold">Data Formats</span>
+                  {(aiSuggestedFields?.data_format?.suggested || aiSuggestedFields?.data_format) && (
+                    <AiSuggestedBadge evidence={aiSuggestedFields?.data_format?.evidence} />
+                  )}
+                </div>
+                <div className="flex flex-wrap gap-1.5">
+                  {metadata.dataFormats.map((df) => (
+                    <span key={df} className="px-2.5 py-0.5 rounded-md bg-white border border-slate-200 text-xs text-slate-700">
+                      {df}
+                    </span>
+                  ))}
+                </div>
+              </div>
+            )}
+            {Array.isArray(metadata.characteristics) && metadata.characteristics.length > 0 && (
+              <div>
+                <div className="flex items-center gap-2 mb-1">
+                  <span className="text-gray-400 block text-[11px] uppercase font-semibold">Dataset Characteristics</span>
+                  {(aiSuggestedFields?.dataset_characteristics?.suggested || aiSuggestedFields?.dataset_characteristics) && (
+                    <AiSuggestedBadge evidence={aiSuggestedFields?.dataset_characteristics?.evidence} />
+                  )}
+                </div>
+                <div className="flex flex-wrap gap-1.5">
+                  {metadata.characteristics.map((c) => (
+                    <span key={c} className="px-2.5 py-0.5 rounded-md bg-white border border-slate-200 text-xs text-slate-700">
+                      {c}
+                    </span>
+                  ))}
+                </div>
+              </div>
+            )}
+            {(metadata.collectionMethod || metadata.instancesRepresent || metadata.preprocessingSteps || metadata.recommendedSplits) && (
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 pt-1 border-t border-slate-200/60">
+                {metadata.collectionMethod && (
+                  <div>
+                    <div className="flex items-center gap-2">
+                      <span className="text-gray-400 block text-[11px] uppercase font-semibold">Collection Method</span>
+                      {(aiSuggestedFields?.data_collection?.suggested || aiSuggestedFields?.data_collection) && (
+                        <AiSuggestedBadge evidence={aiSuggestedFields?.data_collection?.evidence} />
+                      )}
+                    </div>
+                    <span className="text-slate-700">{metadata.collectionMethod}</span>
+                  </div>
+                )}
+                {metadata.instancesRepresent && (
+                  <div>
+                    <div className="flex items-center gap-2">
+                      <span className="text-gray-400 block text-[11px] uppercase font-semibold">Instances Represent</span>
+                      {(aiSuggestedFields?.instances_represent?.suggested || aiSuggestedFields?.instances_represent) && (
+                        <AiSuggestedBadge evidence={aiSuggestedFields?.instances_represent?.evidence} />
+                      )}
+                    </div>
+                    <span className="text-slate-700">{metadata.instancesRepresent}</span>
+                  </div>
+                )}
+                {metadata.preprocessingSteps && (
+                  <div>
+                    <div className="flex items-center gap-2">
+                      <span className="text-gray-400 block text-[11px] uppercase font-semibold">Preprocessing Steps</span>
+                      {(aiSuggestedFields?.preprocessing?.suggested || aiSuggestedFields?.preprocessing) && (
+                        <AiSuggestedBadge evidence={aiSuggestedFields?.preprocessing?.evidence} />
+                      )}
+                    </div>
+                    <span className="text-slate-700">{metadata.preprocessingSteps}</span>
+                  </div>
+                )}
+                {metadata.recommendedSplits && (
+                  <div>
+                    <span className="text-gray-400 block text-[11px] uppercase font-semibold">Recommended Splits</span>
+                    <span className="text-slate-700">{metadata.recommendedSplits}</span>
+                  </div>
+                )}
+              </div>
+            )}
+          </div>
+        </section>
+
         {/* Section 4: Institutional Policy & Verification */}
         <section className="bg-[#FAF9F5] border border-slate-200/80 rounded-xl p-5 relative group hover:border-gold/40 transition">
           <div className="flex items-center justify-between mb-3">
@@ -273,13 +369,15 @@ export default function PreReviewSummary({
               <ShieldCheck className="w-4 h-4 text-emerald-600" />
               <span>4. Policy & Legal Consent</span>
             </div>
-            <button
-              type="button"
-              onClick={() => onEditStep?.(4)}
-              className="inline-flex items-center gap-1 text-xs font-semibold text-gold-dark hover:text-navy bg-white border border-slate-200 hover:border-gold rounded-lg px-2.5 py-1 transition cursor-pointer"
-            >
-              <Edit3 className="w-3 h-3" /> Edit Consent
-            </button>
+            {!isReadOnly && onEditStep && (
+              <button
+                type="button"
+                onClick={() => onEditStep(4)}
+                className="inline-flex items-center gap-1 text-xs font-semibold text-gold-dark hover:text-navy bg-white border border-slate-200 hover:border-gold rounded-lg px-2.5 py-1 transition cursor-pointer"
+              >
+                <Edit3 className="w-3 h-3" /> Edit Consent
+              </button>
+            )}
           </div>
           <div className="space-y-2 text-xs sm:text-sm">
             <div className="flex items-center gap-2 text-emerald-700">
@@ -296,18 +394,22 @@ export default function PreReviewSummary({
 
       {/* Action Footer */}
       <div className="flex flex-col sm:flex-row items-center justify-between gap-4 pt-6 border-t border-[#E3E1DA]">
-        <button
-          type="button"
-          onClick={() => onEditStep?.(4)}
-          className="text-gray-500 hover:text-navy text-sm sm:text-base font-semibold transition cursor-pointer"
-        >
-          ← Back to Policy
-        </button>
+        {!isReadOnly && onEditStep ? (
+          <button
+            type="button"
+            onClick={() => onEditStep(4)}
+            className="text-gray-500 hover:text-navy text-sm sm:text-base font-semibold transition cursor-pointer"
+          >
+            ← Back to Policy
+          </button>
+        ) : (
+          <div />
+        )}
         <div className="flex items-center gap-3 w-full sm:w-auto">
           <button
             type="button"
             onClick={onSaveDraft}
-            disabled={isSubmitting}
+            disabled={isSubmitting || isReadOnly}
             className="flex-1 sm:flex-none bg-slate-100 hover:bg-slate-200 text-slate-700 border border-slate-300 rounded-xl px-5 py-3 text-sm font-semibold transition disabled:opacity-60 cursor-pointer"
           >
             {isSubmitting ? "Saving…" : "Save as Draft"}
@@ -315,7 +417,7 @@ export default function PreReviewSummary({
           <button
             type="button"
             onClick={onSubmitForReview}
-            disabled={isSubmitting}
+            disabled={isSubmitting || isReadOnly}
             className="flex-1 sm:flex-none bg-navy hover:bg-navy-light text-white rounded-xl px-7 py-3 text-sm sm:text-base font-bold transition shadow-md hover:shadow-lg disabled:opacity-60 flex items-center justify-center gap-2 cursor-pointer"
           >
             {isSubmitting ? "Submitting for Review…" : "Send for Review →"}

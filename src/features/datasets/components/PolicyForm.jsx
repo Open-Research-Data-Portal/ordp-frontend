@@ -1,6 +1,13 @@
 import { useState } from "react";
 
-export default function PolicyForm({ initialValues = {}, onSubmit, onBack, isSubmitting, submitError }) {
+export default function PolicyForm({
+  initialValues = {},
+  onSubmit,
+  onBack,
+  isSubmitting,
+  submitError,
+  isReadOnly = false,
+}) {
   const [ownership, setOwnership] = useState(initialValues.ownership || false);
   const [piiRemoval, setPiiRemoval] = useState(initialValues.piiRemoval || false);
   const [error, setError] = useState("");
@@ -45,7 +52,13 @@ export default function PolicyForm({ initialValues = {}, onSubmit, onBack, isSub
       </div>
 
       <label className={checkRow}>
-        <input type="checkbox" className="mt-1 w-5 h-5" checked={ownership} onChange={(e) => setOwnership(e.target.checked)} />
+        <input
+          type="checkbox"
+          className="mt-1 w-5 h-5"
+          checked={ownership}
+          disabled={isReadOnly}
+          onChange={(e) => setOwnership(e.target.checked)}
+        />
         <span>
           <strong className="block text-base mb-1.5">Data Ownership Confirmation</strong>
           <p className="m-0 text-sm text-gray-500">I certify that I am the legal owner or authorized representative of this dataset and have the right to grant publishing permissions.</p>
@@ -53,7 +66,13 @@ export default function PolicyForm({ initialValues = {}, onSubmit, onBack, isSub
       </label>
 
       <label className={checkRow}>
-        <input type="checkbox" className="mt-1 w-5 h-5" checked={piiRemoval} onChange={(e) => setPiiRemoval(e.target.checked)} />
+        <input
+          type="checkbox"
+          className="mt-1 w-5 h-5"
+          checked={piiRemoval}
+          disabled={isReadOnly}
+          onChange={(e) => setPiiRemoval(e.target.checked)}
+        />
         <span>
           <strong className="block text-base mb-1.5">PII Removal Confirmation</strong>
           <p className="m-0 text-sm text-gray-500">I confirm that all Personally Identifiable Information (PII) and sensitive human-subject data have been fully anonymized according to institutional IRB guidelines.</p>
@@ -82,12 +101,12 @@ export default function PolicyForm({ initialValues = {}, onSubmit, onBack, isSub
         <button type="button" className="text-gray-500 text-base font-semibold" onClick={onBack}>← Back</button>
         <div className="flex gap-4">
           <button type="button" className="bg-[#A67A0D] hover:bg-[#8f690b] text-white rounded-md px-6 py-3.5 text-base font-semibold disabled:opacity-60"
-            onClick={handleSaveDraft} disabled={isSubmitting}>
+            onClick={handleSaveDraft} disabled={isSubmitting || isReadOnly}>
             {isSubmitting && activeAction === "draft" ? "Saving…" : "Save as Draft"}
           </button>
           <button type="submit" className="bg-[#A67A0D] hover:bg-[#8f690b] text-white rounded-md px-7 py-3.5 text-base font-semibold disabled:opacity-60"
-            disabled={isSubmitting}>
-            {isSubmitting && activeAction === "submit" ? "Submitting…" : "Submit for Review"}
+            disabled={isSubmitting || isReadOnly}>
+            {isSubmitting && activeAction === "submit" ? "Submitting…" : "Review Submission →"}
           </button>
         </div>
       </div>

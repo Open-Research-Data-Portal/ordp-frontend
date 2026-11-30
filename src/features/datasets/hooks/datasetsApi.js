@@ -1072,4 +1072,39 @@ export async function getDatasets(params) {
   return getCached(`${DATASETS_BASE}/`, { params });
 }
 
+export function getFileClass(fileOrFilename) {
+  const name = typeof fileOrFilename === "string" ? fileOrFilename : fileOrFilename?.name || "";
+  const ext = (name.split(".").pop() || "").toLowerCase();
+  const classA = new Set(["csv", "tsv", "json", "jsonl", "xlsx", "xls", "parquet"]);
+  const classB1 = new Set(["pdf", "docx", "doc", "txt", "text", "md", "markdown", "readme"]);
+
+  if (classA.has(ext)) return "A";
+  if (classB1.has(ext)) return "B1";
+  return "OTHER";
+}
+
+export async function startMetadataSuggestions(targetId, objectId = null) {
+  const payload = objectId ? { object_id: objectId } : {};
+  const { data } = await client.post(`${DATASETS_BASE}/${targetId}/metadata-suggestions/`, payload);
+  return data;
+}
+
+export async function getMetadataSuggestions(targetId) {
+  const { data } = await client.get(`${DATASETS_BASE}/${targetId}/metadata-suggestions/`);
+  return data;
+}
+
+export async function decideMetadataSuggestion(targetId, fieldName, action = "accept", value = null) {
+  const payload = { action };
+  if (value !== null && value !== undefined) {
+    payload.value = value;
+  }
+  const { data } = await client.patch(
+    `${DATASETS_BASE}/${targetId}/metadata-suggestions/${fieldName}/`,
+    payload
+  );
+  return data;
+}
+
+
 

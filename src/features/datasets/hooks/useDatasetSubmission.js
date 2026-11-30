@@ -237,6 +237,11 @@ export default function useDatasetSubmission(draftId = null) {
   const [formData, setFormData] = useState(() => storedDraft?.formData || { details: {}, metadata: {}, upload: {}, policy: {} });
   const [datasetId, setDatasetId] = useState(() => JSON.parse(localStorage.getItem(draftKey) || "null")?.datasetId || null);
   const [uploadSessionId, setUploadSessionId] = useState(() => JSON.parse(localStorage.getItem(draftKey) || "null")?.uploadSessionId || null);
+  const [aiSuggestedFields, setAiSuggestedFields] = useState(() => storedDraft?.aiSuggestedFields || {});
+  const [lastAnalyzedFileFingerprint, setLastAnalyzedFileFingerprint] = useState(() => storedDraft?.lastAnalyzedFileFingerprint || null);
+  const [isAnalyzing, setIsAnalyzing] = useState(false);
+  const [analysisStageMessage, setAnalysisStageMessage] = useState("Extracting file structure and schema...");
+  const [isSubmitted, setIsSubmitted] = useState(false);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [submitError, setSubmitError] = useState(null);
   const [uploadStage, setUploadStage] = useState({
@@ -254,6 +259,9 @@ export default function useDatasetSubmission(draftId = null) {
         setFormData({ details: {}, metadata: {}, upload: {}, policy: {} });
         setDatasetId(null);
         setUploadSessionId(null);
+        setAiSuggestedFields({});
+        setLastAnalyzedFileFingerprint(null);
+        setIsSubmitted(false);
       });
       return;
     }
@@ -275,15 +283,27 @@ export default function useDatasetSubmission(draftId = null) {
 
   useEffect(() => {
     if (draftId === "__new__") return;
-    localStorage.setItem(draftKey, JSON.stringify({ step, formData, datasetId, uploadSessionId }));
-  }, [draftId, step, formData, datasetId, uploadSessionId]);
+    localStorage.setItem(
+      draftKey,
+      JSON.stringify({
+        step,
+        formData,
+        datasetId,
+        uploadSessionId,
+        aiSuggestedFields,
+        lastAnalyzedFileFingerprint,
+      })
+    );
+  }, [draftId, step, formData, datasetId, uploadSessionId, aiSuggestedFields, lastAnalyzedFileFingerprint]);
 
   const goToPreviousStep = () => {
+    if (isSubmitted) return;
     setSubmitError(null);
     setStep((s) => Math.max(s - 1, 1));
   };
 
   const goToStep = (targetStep) => {
+    if (isSubmitted) return;
     setSubmitError(null);
     setStep(Math.max(1, Math.min(targetStep, 5)));
   };
@@ -302,38 +322,365 @@ export default function useDatasetSubmission(draftId = null) {
     }
   };
 
-  // Step 1: save details and advance to Step 2.
+  // Step 1: upload research data, analyze with Ollama AI (if Class A or B1), and proceed.
+  const submitUpload = async (uploadData) => {
+    setIsSubmitting(true);
+    setSubmitError(null);
+    setUploadStage({
+      stage: 1,
+      stageName: "Session Setup",
+      progress: 10,
+      message: "Configuring dataset session and access permissions...",
+      chunkInfo: "Step 1 of 3",
+    });
+
+    try {
+      const files = (uploadData.files || []).filter((e) => e.file || e.name);
+      if (files.length === 0) {
+        throw new Error("Please select at least one dataset file to upload.");
+      }
+
+      const primaryFile = files[0];
+      const primaryFileName = primaryFile.name || primaryFile.file?.name || "Dataset";
+      const primaryFileSize = primaryFile.file?.size || primaryFile.size || 0;
+      const fileFingerprint = `${primaryFileName}-${primaryFileSize}`;
+
+      // Check if file is already uploaded & unchanged
+      const isFileUnchanged = lastAnalyzedFileFingerprint === fileFingerprint && datasetId;
+
+      let activeDatasetId = datasetId;
+      let activeSessionId = uploadSessionId;
+
+      if (!activeDatasetId || !activeSessionId) {
+        await markProfileReadyForUpload();
+        const baseTitle = formData.details?.title || primaryFileName.replace(/\.[^/.]+$/, "");
+        const rawAccess = uploadData.access || "restricted";
+        const visibility = rawAccess === "institution" ? "private" : rawAccess;
+        const fresh = await startUploadSession({ title: baseTitle, visibility });
+        activeDatasetId = fresh.dataset_id;
+        activeSessionId = fresh.upload_session_id;
+        setDatasetId(activeDatasetId);
+        setUploadSessionId(activeSessionId);
+      } else {
+        const rawAccess = uploadData.access || "restricted";
+        const visibility = rawAccess === "institution" ? "private" : rawAccess;
+        try {
+          await datasetsApi.updateDataset(activeDatasetId, { visibility });
+        } catch (e) {
+          console.warn("Visibility update deferred:", e);
+        }
+      }
+
+      if (uploadData.thumbnail) {
+        try {
+          await datasetsApi.uploadThumbnail(activeDatasetId, uploadData.thumbnail);
+        } catch (e) {
+          console.warn("Thumbnail upload failed (non-fatal):", e);
+        }
+      }
+
+      const needsUpload = !isFileUnchanged || files.some((f) => f.file);
+
+      if (needsUpload) {
+        for (const [index, entry] of files.entries()) {
+          if (!entry.file) continue;
+          if (index > 0) {
+            const nextSession = await datasetsApi.initExistingDraftUpload(activeDatasetId);
+            activeSessionId = nextSession.upload_session_id;
+          }
+
+          const fileType = entry.fileType || deriveFileType(entry.file);
+          const isStructuredFileType = STRUCTURED_FILE_TYPES.has(fileType);
+
+          setUploadStage({
+            stage: 2,
+            stageName: "Transferring Data",
+            progress: 20,
+            message: `Preparing upload for ${entry.file.name}...`,
+            chunkInfo: `File ${index + 1} of ${files.length}`,
+          });
+
+          const handleChunkProgress = (progress, chunkIndex, totalChunks) => {
+            setFormData((prev) => ({
+              ...prev,
+              upload: {
+                ...uploadData,
+                files: files.map((f) =>
+                  f.id === entry.id
+                    ? { ...f, status: progress === 100 ? "complete" : "uploading", progress }
+                    : f
+                ),
+              },
+            }));
+            const stagePct = Math.min(88, Math.round(20 + progress * 0.68));
+            setUploadStage({
+              stage: 2,
+              stageName: "Transferring Data",
+              progress: stagePct,
+              message: `Uploading ${entry.file.name} (${progress}% complete)...`,
+              chunkInfo: `Chunk ${chunkIndex + 1} of ${totalChunks}`,
+            });
+          };
+
+          try {
+            await uploadFileInChunks(entry.file, activeSessionId, handleChunkProgress);
+          } catch (uploadError) {
+            const detail = uploadError?.response?.data?.detail || uploadError?.message || "";
+            if (!/unknown upload session/i.test(detail)) throw uploadError;
+            const fresh = await datasetsApi.initExistingDraftUpload(activeDatasetId);
+            activeSessionId = fresh.upload_session_id;
+            setUploadSessionId(activeSessionId);
+            await uploadFileInChunks(entry.file, activeSessionId, handleChunkProgress);
+          }
+
+          setUploadStage({
+            stage: 3,
+            stageName: "Checksum Verification & Assembly",
+            progress: 92,
+            message: `Validating SHA-256 integrity & assembling ${entry.file.name}...`,
+            chunkInfo: "Finalizing",
+          });
+
+          await datasetsApi.completeUpload(activeSessionId, {
+            datasetId: activeDatasetId,
+            filename: entry.file.name,
+            fileType,
+            isStructured: isStructuredFileType,
+            fileSize: entry.file.size,
+            fileChecksum: Array.from(
+              new Uint8Array(await crypto.subtle.digest("SHA-256", await entry.file.arrayBuffer()))
+            )
+              .map((b) => b.toString(16).padStart(2, "0"))
+              .join(""),
+          });
+        }
+      }
+
+      setUploadStage({
+        stage: 4,
+        stageName: "Upload Complete",
+        progress: 100,
+        message: "File assembled and verified successfully!",
+        chunkInfo: "Done",
+      });
+
+      setFormData((prev) => ({ ...prev, upload: uploadData }));
+
+      // Check file class
+      const fileClass = datasetsApi.getFileClass(primaryFileName);
+
+      // If file has not changed and AI already analyzed, jump directly to preview Step 5
+      if (isFileUnchanged && lastAnalyzedFileFingerprint === fileFingerprint) {
+        setIsSubmitting(false);
+        setStep(5);
+        return;
+      }
+
+      // If file class is A or B1, trigger AI metadata suggestions job
+      if (fileClass === "A" || fileClass === "B1") {
+        setIsSubmitting(false);
+        setIsAnalyzing(true);
+        setAnalysisStageMessage("Extracting file schema & invoking Ollama AI...");
+
+        try {
+          await datasetsApi.startMetadataSuggestions(activeDatasetId);
+
+          let pollAttempts = 0;
+          const maxAttempts = 20;
+          let suggestionsDone = false;
+          let finalSuggestions = [];
+
+          while (pollAttempts < maxAttempts && !suggestionsDone) {
+            await new Promise((resolve) => setTimeout(resolve, 2000));
+            pollAttempts++;
+            if (pollAttempts === 3) {
+              setAnalysisStageMessage("Ollama AI (qwen2.5:3b) is reasoning over evidence...");
+            } else if (pollAttempts === 7) {
+              setAnalysisStageMessage("Synthesizing dataset title, description, and keywords...");
+            }
+
+            try {
+              const res = await datasetsApi.getMetadataSuggestions(activeDatasetId);
+              if (res?.status === "done") {
+                suggestionsDone = true;
+                finalSuggestions = res.suggestions || [];
+                break;
+              } else if (res?.status === "failed") {
+                suggestionsDone = true;
+                break;
+              }
+            } catch (pollErr) {
+              console.warn("Suggestion poll error:", pollErr);
+            }
+          }
+
+          if (finalSuggestions.length > 0) {
+            const findSugg = (fieldName) => finalSuggestions.find((s) => s.field === fieldName);
+
+            const titleS = findSugg("title");
+            const descS = findSugg("description");
+            const kwS = findSugg("keywords");
+            const langS = findSugg("language");
+            const tempCovS = findSugg("temporal_coverage");
+            const geoCovS = findSugg("geographic_coverage");
+            const dfS = findSugg("data_format");
+            const charS = findSugg("dataset_characteristics");
+            const instRepS = findSugg("instances_represent");
+            const dataCollS = findSugg("data_collection");
+            const prepS = findSugg("preprocessing");
+            const catS = findSugg("category");
+            const acadSubS = findSugg("academic_subject");
+            const sensHintS = findSugg("sensitive_data_hint");
+
+            const tempTitle = primaryFileName.replace(/\.[^/.]+$/, "");
+
+            setFormData((prev) => {
+              const prevDetails = prev.details || {};
+              const prevMetadata = prev.metadata || {};
+
+              // Never overwrite a value the user typed
+              const userTypedTitle = Boolean(prevDetails.title && prevDetails.title !== tempTitle);
+              const userTypedDesc = Boolean(prevDetails.description);
+              const userTypedLang = Boolean(prevDetails.language && prevDetails.language !== "English");
+              const userTypedTemp = Boolean(prevDetails.temporalCoverage);
+              const userTypedGeo = Boolean(prevDetails.geographicCoverage);
+
+              const userTypedKw = Boolean(prevMetadata.keywords && prevMetadata.keywords.length > 0);
+              const userTypedDf = Boolean(prevMetadata.dataFormats && prevMetadata.dataFormats.length > 0);
+              const userTypedChar = Boolean(prevMetadata.characteristics && prevMetadata.characteristics.length > 0);
+              const userTypedInst = Boolean(prevMetadata.instancesRepresent);
+              const userTypedColl = Boolean(prevMetadata.collectionMethod);
+              const userTypedPrep = Boolean(prevMetadata.preprocessingSteps);
+              const userTypedCat = Boolean(prevMetadata.category_id || prevMetadata.other_category);
+
+              return {
+                ...prev,
+                upload: uploadData,
+                details: {
+                  ...prevDetails,
+                  title: userTypedTitle ? prevDetails.title : (titleS?.value || prevDetails.title || tempTitle),
+                  description: userTypedDesc ? prevDetails.description : (descS?.value || prevDetails.description || ""),
+                  language: userTypedLang ? prevDetails.language : (langS?.value || prevDetails.language || "English"),
+                  temporalCoverage: userTypedTemp ? prevDetails.temporalCoverage : (tempCovS?.value || prevDetails.temporalCoverage || ""),
+                  geographicCoverage: userTypedGeo ? prevDetails.geographicCoverage : (geoCovS?.value || prevDetails.geographicCoverage || ""),
+                },
+                metadata: {
+                  ...prevMetadata,
+                  keywords: userTypedKw
+                    ? prevMetadata.keywords
+                    : (Array.isArray(kwS?.value)
+                    ? kwS.value
+                    : kwS?.value
+                    ? String(kwS.value).split(",").map((x) => x.trim())
+                    : prevMetadata.keywords || []),
+                  dataFormats: userTypedDf
+                    ? prevMetadata.dataFormats
+                    : (Array.isArray(dfS?.value) ? dfS.value : prevMetadata.dataFormats || []),
+                  characteristics: userTypedChar
+                    ? prevMetadata.characteristics
+                    : (Array.isArray(charS?.value) ? charS.value : prevMetadata.characteristics || []),
+                  instancesRepresent: userTypedInst
+                    ? prevMetadata.instancesRepresent
+                    : (instRepS?.value || prevMetadata.instancesRepresent || ""),
+                  collectionMethod: userTypedColl
+                    ? prevMetadata.collectionMethod
+                    : (dataCollS?.value || prevMetadata.collectionMethod || ""),
+                  preprocessingSteps: userTypedPrep
+                    ? prevMetadata.preprocessingSteps
+                    : (prepS?.value || prevMetadata.preprocessingSteps || ""),
+                  category_id: userTypedCat
+                    ? prevMetadata.category_id
+                    : (catS?.value?.id || prevMetadata.category_id || ""),
+                  categoryName: userTypedCat
+                    ? prevMetadata.categoryName
+                    : (catS?.value?.name || prevMetadata.categoryName || ""),
+                  academicSubject: prevMetadata.academicSubject || acadSubS?.value || "",
+                  sensitiveDataHint: sensHintS?.value || [],
+                },
+              };
+            });
+
+            // Store suggested metadata with evidence for each field
+            const suggestedDict = {};
+            finalSuggestions.forEach((s) => {
+              suggestedDict[s.field] = {
+                suggested: true,
+                value: s.value,
+                evidence: s.evidence || "",
+              };
+            });
+            if (suggestedDict.temporal_coverage) {
+              suggestedDict.temporalCoverage = suggestedDict.temporal_coverage;
+            }
+            if (suggestedDict.geographic_coverage) {
+              suggestedDict.geographicCoverage = suggestedDict.geographic_coverage;
+            }
+            if (suggestedDict.data_format) {
+              suggestedDict.dataFormats = suggestedDict.data_format;
+            }
+            if (suggestedDict.dataset_characteristics) {
+              suggestedDict.characteristics = suggestedDict.dataset_characteristics;
+            }
+            if (suggestedDict.instances_represent) {
+              suggestedDict.instancesRepresent = suggestedDict.instances_represent;
+            }
+            if (suggestedDict.data_collection) {
+              suggestedDict.collectionMethod = suggestedDict.data_collection;
+            }
+            if (suggestedDict.preprocessing) {
+              suggestedDict.preprocessingSteps = suggestedDict.preprocessing;
+            }
+            if (suggestedDict.category) {
+              suggestedDict.categoryId = suggestedDict.category;
+              suggestedDict.category_id = suggestedDict.category;
+            }
+
+            setAiSuggestedFields(suggestedDict);
+            setLastAnalyzedFileFingerprint(fileFingerprint);
+            setIsAnalyzing(false);
+            setStep(5); // Navigate to step 5 preview!
+            return;
+          }
+        } catch (aiErr) {
+          console.warn("AI Metadata suggestion failed:", aiErr);
+        }
+
+        // On failure or empty suggestions: continue to Step 2 with empty fields
+        setIsAnalyzing(false);
+        setStep(2);
+        return;
+      }
+
+      // For other classes: continue to Step 2 with empty fields
+      setLastAnalyzedFileFingerprint(fileFingerprint);
+      setStep(2);
+    } catch (err) {
+      setSubmitError(extractError(err));
+    } finally {
+      setIsSubmitting(false);
+    }
+  };
+
+  // Step 2: save details and advance to Step 3 (Metadata).
   const submitDetails = async (detailsData) => {
     setIsSubmitting(true);
     setSubmitError(null);
     try {
       setFormData((prev) => ({ ...prev, details: detailsData }));
-      let did = datasetId;
-      let sid = uploadSessionId;
-      if (!did) {
+      if (datasetId) {
         try {
-          await markProfileReadyForUpload();
-          const r = await startUploadSession(detailsData);
-          if (r?.dataset_id) {
-            did = r.dataset_id;
-            sid = r.upload_session_id;
-            setDatasetId(did);
-            setUploadSessionId(sid);
-          }
-        } catch (sessionErr) {
-          console.warn("Upload session deferred to Step 3:", sessionErr);
-        }
-      } else {
-        try {
-          await datasetsApi.updateDataset(did, { title: detailsData.title });
+          await datasetsApi.updateDataset(datasetId, {
+            title: detailsData.title,
+            description: detailsData.description,
+          });
         } catch (e) {
           console.warn("Dataset title update deferred:", e);
         }
       }
-      setStep(2);
+      setStep(3);
     } catch {
       setFormData((prev) => ({ ...prev, details: detailsData }));
-      setStep(2);
+      setStep(3);
     } finally {
       setIsSubmitting(false);
     }
@@ -361,27 +708,14 @@ export default function useDatasetSubmission(draftId = null) {
     }
   };
 
-  // Step 2: attach metadata + set languages and advance to Step 3.
+  // Step 3: attach metadata + set languages and advance to Step 4 (Policy).
   const submitMetadata = async (metadataData) => {
     setIsSubmitting(true);
     setSubmitError(null);
     try {
       setFormData((prev) => ({ ...prev, metadata: metadataData }));
       const details = formData.details || {};
-      let did = datasetId;
-      let sid = uploadSessionId;
-      if (!did) {
-        try {
-          const r = await datasetsApi.initUpload({ title: details.title || "Untitled dataset", visibility: "restricted" });
-          if (r?.dataset_id) {
-            did = r.dataset_id; sid = r.upload_session_id;
-            setDatasetId(did); setUploadSessionId(sid);
-          }
-        } catch (e) {
-          console.warn("Upload session deferred to Step 3:", e);
-        }
-      }
-      if (did) {
+      if (datasetId) {
         const metadataPayload = {
           category_id: metadataData.category_id || undefined,
           other_category: metadataData.other_category || undefined,
@@ -397,7 +731,7 @@ export default function useDatasetSubmission(draftId = null) {
           recommended_splits: metadataData.recommendedSplits || "",
         };
         try {
-          await datasetsApi.attachMetadata(did, metadataPayload);
+          await datasetsApi.attachMetadata(datasetId, metadataPayload);
         } catch (e) {
           console.warn("Metadata attach deferred:", e);
         }
@@ -405,11 +739,11 @@ export default function useDatasetSubmission(draftId = null) {
         const languageId = details.languageId || details.language_id;
         try {
           if (languageId) {
-            await datasetsApi.setDatasetLanguages(did, {
+            await datasetsApi.setDatasetLanguages(datasetId, {
               language_ids: [languageId],
             });
           } else if (details.language) {
-            await datasetsApi.setDatasetLanguages(did, {
+            await datasetsApi.setDatasetLanguages(datasetId, {
               other_languages: [details.language],
             });
           }
@@ -417,177 +751,33 @@ export default function useDatasetSubmission(draftId = null) {
           console.warn("Languages deferred:", e);
         }
 
-        // Persist named co-authors entered in the form.
         const coAuthors = details.coAuthors || [];
         for (const name of coAuthors) {
           if (name.trim()) {
             try {
-              await datasetsApi.addContributor(did, { name: name.trim(), contributor_type: "co_author" });
+              await datasetsApi.addContributor(datasetId, { name: name.trim(), contributor_type: "co_author" });
             } catch (e) {
               console.warn("Failed to add co-author", e);
             }
           }
         }
       }
-      setStep(3);
+      setStep(4);
     } catch {
       setFormData((prev) => ({ ...prev, metadata: metadataData }));
-      setStep(3);
-    } finally {
-      setIsSubmitting(false);
-    }
-  };
-
-  // Step 3: set visibility, upload thumbnail + file.
-  const submitUpload = async (uploadData) => {
-    setIsSubmitting(true);
-    setSubmitError(null);
-    setUploadStage({
-      stage: 1,
-      stageName: "Session Setup",
-      progress: 10,
-      message: "Configuring dataset session and access permissions...",
-      chunkInfo: "Step 1 of 3",
-    });
-    try {
-      const details = formData.details || {};
-      let activeDatasetId = datasetId;
-      let activeSessionId = uploadSessionId;
-      if (!activeDatasetId || !activeSessionId) {
-        await markProfileReadyForUpload();
-        const fresh = await startUploadSession(details);
-        activeDatasetId = fresh.dataset_id; activeSessionId = fresh.upload_session_id;
-        setDatasetId(activeDatasetId); setUploadSessionId(activeSessionId);
-      }
-      const rawAccess = uploadData.access || "restricted";
-      const visibility = rawAccess === "institution" ? "private" : rawAccess;
-      try {
-        await datasetsApi.updateDataset(activeDatasetId, { visibility });
-      } catch (e) {
-        console.warn("Visibility update deferred:", e);
-      }
-
-      if (uploadData.thumbnail) {
-        try {
-          await datasetsApi.uploadThumbnail(activeDatasetId, uploadData.thumbnail);
-        } catch (e) {
-          console.warn("Thumbnail upload failed (non-fatal):", e);
-        }
-      }
-
-      const files = (uploadData.files || []).filter((e) => e.file);
-      for (const [index, entry] of files.entries()) {
-        if (index > 0) {
-          const nextSession = await datasetsApi.initExistingDraftUpload(activeDatasetId);
-          activeSessionId = nextSession.upload_session_id;
-        }
-
-        const fileType = entry.fileType || deriveFileType(entry.file);
-        const isStructuredFileType = STRUCTURED_FILE_TYPES.has(fileType);
-        const metadata = formData.metadata || {};
-        const isTabular =
-          Array.isArray(metadata.characteristics) &&
-          metadata.characteristics.includes("Tabular");
-        const featureNames =
-          isStructuredFileType && isTabular && Array.isArray(metadata.variables)
-            ? metadata.variables
-                .map((v) => (typeof v === "string" ? v : v?.name))
-                .filter(Boolean)
-            : undefined;
-        const columnCount =
-          isStructuredFileType && isTabular
-            ? parseNonNegativeInt(metadata.numFeatures)
-            : undefined;
-        const itemCount =
-          isStructuredFileType && isTabular
-            ? parseNonNegativeInt(metadata.numInstances)
-            : undefined;
-
-        setUploadStage({
-          stage: 2,
-          stageName: "Transferring Data",
-          progress: 20,
-          message: `Preparing upload for ${entry.file.name}...`,
-          chunkInfo: `File ${index + 1} of ${files.length}`,
-        });
-
-        const handleChunkProgress = (progress, chunkIndex, totalChunks) => {
-          setFormData((prev) => ({
-            ...prev,
-            upload: {
-              ...uploadData,
-              files: files.map((f) =>
-                f.id === entry.id
-                  ? { ...f, status: progress === 100 ? "complete" : "uploading", progress }
-                  : f
-              ),
-            },
-          }));
-          const stagePct = Math.min(88, Math.round(20 + progress * 0.68));
-          setUploadStage({
-            stage: 2,
-            stageName: "Transferring Data",
-            progress: stagePct,
-            message: `Uploading ${entry.file.name} (${progress}% complete)...`,
-            chunkInfo: `Chunk ${chunkIndex + 1} of ${totalChunks}`,
-          });
-        };
-
-        try {
-          await uploadFileInChunks(entry.file, activeSessionId, handleChunkProgress);
-        } catch (uploadError) {
-          const detail = uploadError?.response?.data?.detail || uploadError?.message || "";
-          if (!/unknown upload session/i.test(detail)) throw uploadError;
-          const fresh = await datasetsApi.initExistingDraftUpload(activeDatasetId);
-          activeSessionId = fresh.upload_session_id;
-          setUploadSessionId(activeSessionId);
-          await uploadFileInChunks(entry.file, activeSessionId, handleChunkProgress);
-        }
-
-        setUploadStage({
-          stage: 3,
-          stageName: "Checksum Verification & Assembly",
-          progress: 92,
-          message: `Validating SHA-256 integrity & assembling ${entry.file.name}...`,
-          chunkInfo: "Finalizing",
-        });
-
-        await datasetsApi.completeUpload(activeSessionId, {
-          datasetId: activeDatasetId,
-          filename: entry.file.name,
-          fileType,
-          isStructured: isStructuredFileType && metadata.includesHeaderRow !== false,
-          columnCount,
-          featureNames,
-          itemCount,
-          fileSize: entry.file.size,
-          fileChecksum: Array.from(new Uint8Array(await crypto.subtle.digest("SHA-256", await entry.file.arrayBuffer()))).map((b) => b.toString(16).padStart(2, "0")).join(""),
-        });
-      }
-
-      setUploadStage({
-        stage: 4,
-        stageName: "Upload Complete",
-        progress: 100,
-        message: "File assembled and verified successfully!",
-        chunkInfo: "Done",
-      });
-
-      setFormData((prev) => ({ ...prev, upload: uploadData }));
       setStep(4);
-    } catch (err) {
-      setSubmitError(extractError(err));
     } finally {
       setIsSubmitting(false);
     }
   };
 
-  // Step 4: submit for review (or save as draft).
+  // Step 4: submit policy and advance to Step 5 (Preview).
   const submitPolicy = (policyData) => {
     setFormData((prev) => ({ ...prev, policy: policyData }));
     setStep(5);
   };
 
+  // Step 5: final submission. Locks earlier steps as read-only.
   const submitFinal = async (policyData) => {
     setIsSubmitting(true);
     setSubmitError(null);
@@ -595,7 +785,7 @@ export default function useDatasetSubmission(draftId = null) {
       const details = formData.details || {};
       const metadata = formData.metadata || {};
       const upload = formData.upload || {};
-      const files = (upload.files || []).filter((e) => e.file);
+      const files = (upload.files || []).filter((e) => e.file || e.name);
 
       if (!policyData.isDraft) {
         const missing = [];
@@ -613,8 +803,9 @@ export default function useDatasetSubmission(draftId = null) {
       }
 
       const status = policyData.isDraft ? "draft" : "pending";
-      const totalSize = files.reduce((sum, f) => sum + (f.file?.size || 0), 0);
+      const totalSize = files.reduce((sum, f) => sum + (f.file?.size || f.size || 0), 0);
 
+      setIsSubmitted(true);
       localStorage.removeItem(draftKey);
 
       return {
@@ -636,7 +827,14 @@ export default function useDatasetSubmission(draftId = null) {
   };
 
   return {
-    step, formData, datasetId,
+    step,
+    formData,
+    datasetId,
+    uploadSessionId,
+    aiSuggestedFields,
+    isAnalyzing,
+    analysisStageMessage,
+    isSubmitted,
     goToStep,
     goToPreviousStep,
     submitDetails,
@@ -646,7 +844,8 @@ export default function useDatasetSubmission(draftId = null) {
     submitPolicy,
     submitFinal,
     resumeDraftUpload,
-    isSubmitting, submitError,
+    isSubmitting,
+    submitError,
     uploadStage,
   };
 }

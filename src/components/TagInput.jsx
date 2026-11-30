@@ -1,6 +1,6 @@
 import { useState } from "react";
 
-export default function TagInput({ label, tags, onChange, placeholder }) {
+export default function TagInput({ label, badge, tags, onChange, placeholder }) {
   const [value, setValue] = useState("");
 
   const addTag = () => {
@@ -20,7 +20,12 @@ export default function TagInput({ label, tags, onChange, placeholder }) {
 
   return (
     <div className="mb-6">
-      {label && <label className="block text-base font-semibold mb-2">{label}</label>}
+      {label && (
+        <div className="flex items-center justify-between mb-2">
+          <label className="block text-base font-semibold">{label}</label>
+          {badge}
+        </div>
+      )}
       <div className="flex flex-wrap gap-2 p-3 border border-border rounded-md bg-bg transition-colors duration-150 focus-within:border-navy">
         {tags.map((tag) => (
           <span key={tag} className="inline-flex items-center gap-1.5 bg-gold text-white rounded-full px-3 py-1.5 text-sm animate-[chipIn_0.2s_ease-out]">

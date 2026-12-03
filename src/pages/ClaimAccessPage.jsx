@@ -1,7 +1,7 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { useParams, useNavigate, Link } from "react-router-dom";
-import { KeyRound, CheckCircle2, AlertCircle, Loader2, ArrowRight } from "lucide-react";
-import { claimShareAccess } from "../api/sharing";
+import { KeyRound, CheckCircle2, AlertCircle, Loader2, ArrowRight, Scale, ExternalLink } from "lucide-react";
+import { claimShareAccess, getShareClaimPreview } from "../api/sharing";
 import { useAuth } from "../context/useAuth";
 
 export default function ClaimAccessPage() {
@@ -10,19 +10,46 @@ export default function ClaimAccessPage() {
   const { isAuthenticated } = useAuth();
 
   const [purpose, setPurpose] = useState("");
+  const [licenseAccepted, setLicenseAccepted] = useState(false);
+  const [preview, setPreview] = useState(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
   const [claimedData, setClaimedData] = useState(null);
 
+  useEffect(() => {
+    if (!token || !isAuthenticated) return;
+    let cancelled = false;
+    getShareClaimPreview(token)
+      .then((data) => {
+        if (!cancelled) {
+          setPreview(data);
+          if (data?.license_accepted_by_user) {
+            setLicenseAccepted(true);
+          }
+        }
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+  }, [token, isAuthenticated]);
+
   async function handleClaim(e) {
     e?.preventDefault();
     if (!token) return;
+    if (!licenseAccepted) {
+      setError("You must accept the dataset license terms before opening this share link.");
+      return;
+    }
 
     setLoading(true);
     setError("");
 
     try {
-      const payload = purpose.trim() ? { purpose: purpose.trim() } : {};
+      const payload = {
+        license_accepted: true,
+        ...(purpose.trim() ? { purpose: purpose.trim() } : {}),
+      };
       const res = await claimShareAccess(token, payload);
       setClaimedData(res);
       if (res?.dataset_id) {
@@ -102,16 +129,62 @@ export default function ClaimAccessPage() {
 
               <div>
                 <label htmlFor="claim-purpose" className="block text-xs font-semibold text-gray-700 mb-1">
-                  Intended Research Purpose (Optional)
+                  Intended Research Purpose {preview?.purpose_required ? "(Required)" : "(Optional)"}
                 </label>
                 <textarea
                   id="claim-purpose"
                   rows={3}
+                  required={Boolean(preview?.purpose_required)}
                   value={purpose}
                   onChange={(e) => setPurpose(e.target.value)}
                   placeholder="Specify how you intend to use this dataset (required for delegated shares)…"
                   className="w-full text-xs rounded-xl border border-border p-3 focus:outline-none focus:border-gold resize-none"
                 />
+              </div>
+
+              <div className="rounded-xl border border-slate-200 bg-slate-50 p-3.5 space-y-2 text-xs">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="font-semibold text-slate-800 flex items-center gap-1.5">
+                    <Scale className="w-3.5 h-3.5 text-slate-500" />
+                    {preview?.license?.name || "Dataset License Terms"}
+                  </span>
+                  {preview?.license?.url && (
+                    <a
+                      href={preview.license.url}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="text-blue-600 hover:underline inline-flex items-center gap-0.5"
+                    >
+                      Full license <ExternalLink className="w-3 h-3" />
+                    </a>
+                  )}
+                </div>
+                {preview?.dataset_title && (
+                  <p className="text-slate-600">
+                    Dataset: <strong className="text-slate-800">{preview.dataset_title}</strong>
+                  </p>
+                )}
+                {preview?.license?.credit_requirement && (
+                  <p className="text-slate-600 leading-relaxed">{preview.license.credit_requirement}</p>
+                )}
+                {preview?.license?.custom_terms && (
+                  <div className="rounded-lg bg-white border border-slate-200 p-2 text-slate-700">
+                    <span className="font-semibold block mb-0.5">Custom Terms:</span>
+                    {preview.license.custom_terms}
+                  </div>
+                )}
+                <label className="flex items-start gap-2 pt-1 text-slate-700 cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={licenseAccepted}
+                    onChange={(e) => setLicenseAccepted(e.target.checked)}
+                    className="mt-0.5"
+                  />
+                  <span>
+                    I accept the dataset license terms and attribution requirements.{" "}
+                    <span className="text-red-500">*</span>
+                  </span>
+                </label>
               </div>
 
               <button

@@ -14,7 +14,9 @@ import {
   TrendingDown,
   Edit3,
   CheckCircle2,
+  Quote,
 } from "lucide-react";
+import CiteDatasetModal from "../components/datasets/CiteDatasetModal";
 import {
   LineChart,
   Line,
@@ -412,9 +414,13 @@ function ShareAccessModal({ dataset, mode = "download", isOwner = false, onClose
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState(null);
   const [submitted, setSubmitted] = useState(false);
-  const isRestricted = dataset?.visibility === "restricted";
+  const [licenseAccepted, setLicenseAccepted] = useState(false);
+  const isLicenseRestricted = Boolean(dataset?.license_info?.is_restricted);
+  const isRestricted = dataset?.visibility === "restricted" || isLicenseRestricted;
   const isShareMode = mode === "share";
   const useV2Request = isRestricted && !isShareMode;
+  const customTerms = dataset?.license_custom_terms || dataset?.license_info?.custom_terms || "";
+  const licenseInfo = dataset?.license_info || {};
 
   // Safeguard: Owner should never submit request for their own dataset.
   // Backend allows direct download, so handle immediately.
@@ -474,6 +480,10 @@ function ShareAccessModal({ dataset, mode = "download", isOwner = false, onClose
       setError("Select at least one permission.");
       return;
     }
+    if ((isShareMode || !useV2Request) && !licenseAccepted) {
+      setError("You must accept the dataset license terms before proceeding.");
+      return;
+    }
 
     // Safeguard: If owner in download mode, download directly
     if (isOwner && !isShareMode) {
@@ -509,6 +519,7 @@ function ShareAccessModal({ dataset, mode = "download", isOwner = false, onClose
         purpose: purpose.trim(),
         reason: purpose.trim(),
         purpose_type: "read",
+        license_accepted: Boolean(licenseAccepted),
         ...(isRestricted && justification.trim() ? { justification: justification.trim() } : {}),
         ...(isShareMode || isRestricted ? { requested_duration_days: Number(durationDays) || undefined } : {}),
       };
@@ -526,7 +537,7 @@ function ShareAccessModal({ dataset, mode = "download", isOwner = false, onClose
       let downloadUrl = result?.download_url || result?.url;
       if (!downloadUrl && !isRestricted) {
         try {
-          downloadUrl = await getDownloadUrl(dataset.id);
+          downloadUrl = await getDownloadUrl(dataset.id, { licenseAccepted: true });
         } catch {
           downloadUrl = dataset?.dataFile?.fileUrl || dataset?.files?.[0]?.file || dataset?.files?.[0]?.file_url;
         }
@@ -683,6 +694,53 @@ function ShareAccessModal({ dataset, mode = "download", isOwner = false, onClose
             )}
 
             {error && <p className="text-xs text-red-500">{error}</p>}
+
+            <div className="rounded-xl border border-slate-200 bg-slate-50 p-3 space-y-2 text-xs">
+              <div className="flex items-center justify-between gap-2">
+                <span className="font-semibold text-slate-800 flex items-center gap-1.5">
+                  <Scale size={13} className="text-slate-500" />
+                  {licenseInfo?.name || dataset?.license || "CC BY 4.0"}
+                </span>
+                {licenseInfo?.url && (
+                  <a
+                    href={licenseInfo.url}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="text-blue-600 hover:underline inline-flex items-center gap-0.5"
+                  >
+                    Terms <ExternalLink size={11} />
+                  </a>
+                )}
+              </div>
+              {licenseInfo?.description && (
+                <p className="text-slate-600 leading-relaxed">{licenseInfo.description}</p>
+              )}
+              {isLicenseRestricted && (
+                <p className="text-amber-700 bg-amber-50 border border-amber-200 rounded-lg px-2.5 py-1.5">
+                  This dataset uses a restricted license. Approved access is required before downloading, and sharing is limited to institutional researchers.
+                </p>
+              )}
+              {customTerms && (
+                <div className="rounded-lg bg-white border border-slate-200 p-2 text-slate-700">
+                  <span className="font-semibold block mb-0.5">Custom License Terms:</span>
+                  {customTerms}
+                </div>
+              )}
+              {(isShareMode || !useV2Request) && (
+                <label className="flex items-start gap-2 pt-1 text-slate-700 cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={licenseAccepted}
+                    onChange={(e) => setLicenseAccepted(e.target.checked)}
+                    className="mt-0.5"
+                  />
+                  <span>
+                    I have read and accept the license terms and attribution requirements.{" "}
+                    <span className="text-red-500">*</span>
+                  </span>
+                </label>
+              )}
+            </div>
 
             <button
               type="submit"
@@ -846,6 +904,7 @@ export default function DatasetViewPage() {
   const [shareModalMode, setShareModalMode] = useState("download");
   const [linkCopied, setLinkCopied] = useState(false);
   const [revisionModalOpen, setRevisionModalOpen] = useState(false);
+  const [citeModalOpen, setCiteModalOpen] = useState(false);
 
   useEffect(() => {
     let isMounted = true;
@@ -1116,9 +1175,18 @@ export default function DatasetViewPage() {
                   <Share2 size={16} />
                   {linkCopied
                     ? "Link Copied!"
-                    : dataset.visibility === "restricted"
+                    : dataset.visibility === "restricted" || dataset.license_info?.is_restricted
                     ? "Request Access"
                     : "Share"}
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => setCiteModalOpen(true)}
+                  className="inline-flex items-center justify-center gap-2 rounded-xl border border-gray-200 px-5 py-2.5 text-sm font-semibold text-slate-900 hover:border-gray-300 transition"
+                >
+                  <Quote size={16} />
+                  Cite this dataset
                 </button>
 
                 {isAuthenticated && (
@@ -1313,6 +1381,13 @@ export default function DatasetViewPage() {
       <RevisionRequestModal
         dataset={dataset}
         onClose={() => setRevisionModalOpen(false)}
+      />
+    )}
+
+    {citeModalOpen && (
+      <CiteDatasetModal
+        dataset={dataset}
+        onClose={() => setCiteModalOpen(false)}
       />
     )}
     </DashboardAwareLayout>

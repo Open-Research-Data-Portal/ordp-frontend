@@ -6,9 +6,50 @@ import client from "./client";
  * Success: { download_url: "https://<minio>/..." }
  * Throws (via axios) on 403 (no access) or 404 (no published file).
  */
-export async function getDownloadUrl(datasetId) {
-  const { data } = await client.get(`/sharing/${datasetId}/download/`);
+export async function getDownloadUrl(datasetId, options = {}) {
+  const params = {};
+  if (options?.licenseAccepted !== undefined) {
+    params.license_accepted = options.licenseAccepted ? "true" : "false";
+  }
+  const { data } = await client.get(`/sharing/${datasetId}/download/`, { params });
   return data.download_url;
+}
+
+export async function getShareClaimPreview(token) {
+  const { data } = await client.get(`/sharing/claim-access/${token}/`);
+  return data;
+}
+
+export async function getDatasetLicenseStatus(datasetId, releaseId = null) {
+  const params = releaseId ? { release_id: releaseId } : {};
+  const { data } = await client.get(`/sharing/${datasetId}/license/accept/`, { params });
+  return data;
+}
+
+export async function acceptDatasetLicense(datasetId, payload = {}) {
+  const { data } = await client.post(`/sharing/${datasetId}/license/accept/`, payload);
+  return data;
+}
+
+export async function getDatasetCitation(datasetId, releaseId = null) {
+  const params = releaseId ? { release_id: releaseId } : {};
+  const { data } = await client.get(`/datasets/${datasetId}/citation/`, { params });
+  return data;
+}
+
+export async function logCitationExport(datasetId, { releaseId = null, format = "apa" } = {}) {
+  const { data } = await client.post(`/datasets/${datasetId}/citation/export/`, {
+    release_id: releaseId,
+    format,
+  });
+  return data;
+}
+
+export function getCitationDownloadUrl(datasetId, { releaseId = null, format = "bibtex" } = {}) {
+  const base = (client.defaults.baseURL || "/api").replace(/\/$/, "");
+  const query = new URLSearchParams({ format });
+  if (releaseId) query.set("release_id", releaseId);
+  return `${base}/datasets/${datasetId}/citation/download/?${query.toString()}`;
 }
 
 /**

@@ -288,7 +288,7 @@ export default function UserPermissionsModal({
 
           <section>
             <h3 className="text-base font-semibold text-slate-900">Effective permissions</h3>
-            <p className="mt-1 text-xs text-slate-500">Combined access from direct grants and groups.</p>
+            <p className="mt-1 text-xs text-slate-500">Combined access from roles, direct grants, and groups.</p>
             <div className="mt-3 space-y-2">
               {!effective.length && <p className="text-sm text-slate-500">No effective permissions.</p>}
               {effective.map((row) => (
@@ -298,7 +298,11 @@ export default function UserPermissionsModal({
                     {resourceLabel(row, datasets, projects, collections)}
                     {" · "}
                     {(row.sources || [])
-                      .map((s) => (s.type === "group" ? `Group: ${s.group_name || s.group_id}` : "Direct"))
+                      .map((s) => (s.type === "group"
+                        ? `Group: ${s.group_name || s.group_id}`
+                        : s.type === "role"
+                          ? `Role: ${s.role}`
+                          : "Direct"))
                       .join(" + ")}
                     {row.sources?.some((s) => s.expires_at)
                       ? ` · expires ${formatDateTime(row.sources.find((s) => s.expires_at)?.expires_at)}`

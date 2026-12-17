@@ -75,7 +75,7 @@ export default function AdminAuditLogPage() {
           <div>
             <button
               type="button"
-              onClick={() => navigate("/admin-dashboard")}
+              onClick={() => navigate("/dashboard")}
               className="inline-flex items-center gap-1.5 text-xs font-semibold text-gray-500 hover:text-navy mb-2 transition-colors"
             >
               <ArrowLeft className="w-4 h-4" /> Back to Dashboard

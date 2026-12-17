@@ -553,7 +553,7 @@ export default function AccessManagementPage() {
             {adminAccount && (
               <p className="mt-3 text-sm text-slate-600">
                 Admin accounts can also open{" "}
-                <button type="button" className="font-semibold text-amber-700 hover:underline" onClick={() => navigate("/admin-dashboard?tab=users")}>
+                <button type="button" className="font-semibold text-amber-700 hover:underline" onClick={() => navigate("/dashboard?view=admin&tab=users")}>
                   Admin Users
                 </button>
                 .

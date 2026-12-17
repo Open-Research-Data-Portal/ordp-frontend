@@ -115,7 +115,7 @@ export default function AcceptInvitationPage() {
                 You are now a registered contributor on this dataset. Redirecting…
               </p>
               <Link
-                to="/researcher-dashboard"
+                to="/dashboard"
                 className="inline-flex items-center gap-1.5 text-xs font-semibold text-gold hover:text-gold-dark mt-2"
               >
                 Go to Dashboard <ArrowRight className="w-3.5 h-3.5" />

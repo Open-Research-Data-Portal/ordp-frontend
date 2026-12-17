@@ -52,7 +52,7 @@ export default function ContributeDatasetPage() {
   // Covers the case where this page is reached some other way, or the
   // user's profile state changes mid-session in another tab.
   if (!isProfileComplete(user)) {
-    return <Navigate to="/researcher-dashboard?incomplete=1" replace />;
+    return <Navigate to="/dashboard?incomplete=1" replace />;
   }
 
   const handleFinalSubmit = async (policyData) => {

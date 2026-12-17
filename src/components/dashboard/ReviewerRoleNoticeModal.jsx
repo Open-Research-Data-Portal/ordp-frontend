@@ -73,11 +73,11 @@ export default function ReviewerRoleNoticeModal({ isOpen, onClose }) {
               type="button"
               onClick={() => {
                 onClose();
-                navigate("/reviewer-dashboard");
+                navigate("/dashboard#review-work");
               }}
               className="flex items-center justify-center gap-2 w-full py-2.5 px-4 rounded-xl bg-navy hover:bg-navy-light text-white text-xs font-semibold shadow-xs transition cursor-pointer"
             >
-              <span>Reviewer Dashboard</span>
+              <span>Go to Dashboard</span>
               <ArrowRight className="w-4 h-4 text-gold" />
             </button>
 
@@ -85,7 +85,7 @@ export default function ReviewerRoleNoticeModal({ isOpen, onClose }) {
               type="button"
               onClick={() => {
                 onClose();
-                navigate("/user-dashboard");
+                navigate("/dashboard#my-work");
               }}
               className="flex items-center justify-center gap-2 w-full py-2.5 px-4 rounded-xl border border-slate-300 hover:border-navy text-slate-800 hover:text-navy bg-white text-xs font-semibold shadow-xs transition cursor-pointer"
             >

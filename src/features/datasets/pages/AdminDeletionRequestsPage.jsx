@@ -33,7 +33,7 @@ export default function AdminDeletionRequestsPage() {
       <div className="p-8 lg:p-10 bg-white min-h-full rounded-2xl border border-[#E3E1DA]">
         <button
           type="button"
-          onClick={() => navigate("/admin-dashboard")}
+          onClick={() => navigate("/dashboard")}
           className="mb-4 inline-flex items-center text-xs font-semibold text-gray-500 hover:text-navy transition-colors"
         >
           ← Back to admin dashboard

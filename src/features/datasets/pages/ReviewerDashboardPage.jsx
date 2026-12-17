@@ -28,7 +28,7 @@ function normalizeList(data) {
   return data?.results || [];
 }
 
-export default function ReviewerDashboardPage() {
+export default function ReviewerDashboardPage({ embedded = false }) {
   const { user } = useAuth();
   const navigate = useNavigate();
   const { addToast } = useToast();
@@ -37,18 +37,20 @@ export default function ReviewerDashboardPage() {
   // If a tab query parameter was supplied (e.g. ?tab=datasets from an old link),
   // forward it directly to the new review queue page.
   useEffect(() => {
+    if (embedded) return;
     const tab = searchParams.get("tab");
     if (tab && tab !== "overview") {
       navigate(`/reviewer/review-queue?tab=${tab}`, { replace: true });
     }
-  }, [searchParams, navigate]);
+  }, [searchParams, navigate, embedded]);
 
   // Non-reviewer / non-admin users shouldn't browse the reviewer console
   useEffect(() => {
+    if (embedded) return;
     if (user && !isReviewer(user) && !isAdmin(user)) {
       navigate(getDashboardPath(user), { replace: true });
     }
-  }, [user, navigate]);
+  }, [user, navigate, embedded]);
 
   // ── State ────────────────────────────────────────────────────────────
   const [overview, setOverview] = useState(null);
@@ -188,30 +190,40 @@ export default function ReviewerDashboardPage() {
 
   // ── 403 Forbidden screen ─────────────────────────────────────────────
   if (forbidden) {
+    const forbiddenBody = (
+      <div className="bg-white rounded-2xl border border-red-200 p-8 max-w-lg mx-auto text-center mt-12">
+        <div className="w-12 h-12 rounded-full bg-red-100 flex items-center justify-center mx-auto mb-4">
+          <Shield className="w-6 h-6 text-red-600" />
+        </div>
+        <h2 className="text-xl font-bold text-navy mb-2">Reviewer Access Required</h2>
+        <p className="text-sm text-gray-500 mb-6">
+          Your account does not have active reviewer privileges. If you are an academic reviewer or institutional moderator, please contact your administrator.
+        </p>
+        <button
+          type="button"
+          onClick={() => navigate(getDashboardPath(user))}
+          className="px-5 py-2.5 bg-navy text-white rounded-xl text-sm font-semibold hover:bg-navy/90 transition"
+        >
+          Back to Dashboard
+        </button>
+      </div>
+    );
+    if (embedded) return null;
     return (
       <DashboardShell title="Reviewer Portal" subtitle="Access restricted">
-        <div className="bg-white rounded-2xl border border-red-200 p-8 max-w-lg mx-auto text-center mt-12">
-          <div className="w-12 h-12 rounded-full bg-red-100 flex items-center justify-center mx-auto mb-4">
-            <Shield className="w-6 h-6 text-red-600" />
-          </div>
-          <h2 className="text-xl font-bold text-navy mb-2">Reviewer Access Required</h2>
-          <p className="text-sm text-gray-500 mb-6">
-            Your account does not have active reviewer privileges. If you are an academic reviewer or institutional moderator, please contact your administrator.
-          </p>
-          <button
-            type="button"
-            onClick={() => navigate(getDashboardPath(user))}
-            className="px-5 py-2.5 bg-navy text-white rounded-xl text-sm font-semibold hover:bg-navy/90 transition"
-          >
-            Back to Dashboard
-          </button>
-        </div>
+        {forbiddenBody}
       </DashboardShell>
     );
   }
 
-  return (
-    <DashboardShell title="Reviewer Analytics" subtitle="Moderation performance, queue volume, and peer review metrics.">
+  const body = (
+    <>
+      {embedded && (
+        <div className="mb-6">
+          <h2 className="text-xl font-serif font-bold text-navy">Review work</h2>
+          <p className="text-sm text-gray-500 mt-1">Queue volume, metrics, and peer review</p>
+        </div>
+      )}
       {/* Welcome banner */}
       <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4 bg-navy text-white rounded-2xl p-6 mb-6 shadow-sm">
         <div>
@@ -560,6 +572,13 @@ export default function ReviewerDashboardPage() {
         isOpen={showRoleModal}
         onClose={() => setShowRoleModal(false)}
       />
+    </>
+  );
+
+  if (embedded) return body;
+  return (
+    <DashboardShell title="Reviewer Analytics" subtitle="Moderation performance, queue volume, and peer review metrics.">
+      {body}
     </DashboardShell>
   );
 }

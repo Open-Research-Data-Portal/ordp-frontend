@@ -118,7 +118,7 @@ const roleBadge = {
   user: "bg-gray-100 text-gray-700 border-gray-200",
 };
 
-export default function AdminDashboardPage() {
+export default function AdminDashboardPage({ embedded = false }) {
   const [searchParams] = useSearchParams();
   const navigate = useNavigate();
   const { addToast } = useToast();
@@ -620,17 +620,25 @@ export default function AdminDashboardPage() {
 
 
 
-  return (
-    <DashboardShell title="ORDP Admin Console" subtitle="System status and key metrics">
+  const body = (
+    <>
       {accessUser && <UserPermissionsModal key={accessUser.id} user={accessUser} catalog={accessCatalog}
         datasets={accessDatasets} busy={accessBusy} error={accessErrorText}
         onClose={() => { setAccessUser(null); setAccessErrorText(""); }}
         onGrant={grantUserAccess} onRevoke={revokeUserAccess} />}
-      <ProfileSavedNotice />
+      {!embedded && <ProfileSavedNotice />}
       <div className="flex justify-between items-start mb-6 animate-fade-in-up">
         <div>
-          <h1 className="text-2xl font-serif font-bold text-navy">
-            {tab === "users" ? "User Management" : tab === "datasets" ? "Dataset Management" : tab === "audit" ? "System Audit Log" : "Overview"}
+          <h1 className={`${embedded ? "text-xl" : "text-2xl"} font-serif font-bold text-navy`}>
+            {embedded && tab === "overview"
+              ? "Administration"
+              : tab === "users"
+                ? "User Management"
+                : tab === "datasets"
+                  ? "Dataset Management"
+                  : tab === "audit"
+                    ? "System Audit Log"
+                    : "Overview"}
           </h1>
           <p className="text-sm text-gray-500 mt-1">
             {tab === "users"
@@ -1560,6 +1568,13 @@ export default function AdminDashboardPage() {
           </div>
         </div>
       )}
+    </>
+  );
+
+  if (embedded) return body;
+  return (
+    <DashboardShell title="ORDP Admin Console" subtitle="System status and key metrics">
+      {body}
     </DashboardShell>
   );
 }

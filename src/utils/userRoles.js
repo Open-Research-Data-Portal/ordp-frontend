@@ -134,15 +134,14 @@ export function isResearcher(user) {
 // Single dashboard for every non-admin, non-reviewer user — profile
 // completion no longer decides which dashboard you land on, only whether
 // the "New Dataset" action is available once you're there.
-export function getRoleDashboardPath(role) {
-  if (role === "admin") return "/admin-dashboard";
-  if (role === "reviewer") return "/reviewer-dashboard";
-  return "/researcher-dashboard";
+export function getRoleDashboardPath(_role) {
+  // One home for every account. Roles still authorize work; they no longer
+  // pick a separate dashboard URL.
+  return "/dashboard";
 }
 
-export function getDashboardPath(user) {
-  const activeRole = getActiveRole(user);
-  return getRoleDashboardPath(activeRole);
+export function getDashboardPath(_user) {
+  return "/dashboard";
 }
 
 export function mergeAuthUser(sessionUser, profile) {

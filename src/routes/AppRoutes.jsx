@@ -12,18 +12,15 @@ import ProfilePage from "../features/accounts/pages/ProfilePage.jsx";
 import ChangePasswordPage from "../features/accounts/pages/ChangePasswordPage.jsx";
 import ResearchInterestsOnboardingPage from "../features/accounts/pages/ResearchInterestsOnboardingPage.jsx";
 
-import DashboardRouter from "../pages/Dashboard/DashboardRouter.jsx";
+import UnifiedDashboardPage from "../pages/Dashboard/UnifiedDashboardPage.jsx";
 
 import ContributeDatasetPage from "../features/datasets/pages/ContributeDatasetPage.jsx";
 import DatasetManagementPage from "../features/datasets/pages/DatasetManagementPage.jsx";
 import SubmissionSuccessPage from "../features/datasets/pages/SubmissionSuccessPage.jsx";
 import DatasetListPage from "../features/datasets/pages/DatasetListPage.jsx";
-import ResearcherDashboardPage from "../features/datasets/pages/ResearcherDashboardPage.jsx";
-import AdminDashboardPage from "../features/datasets/pages/AdminDashboardPage.jsx";
 import AdminAuditLogPage from "../features/datasets/pages/AdminAuditLogPage.jsx";
 import UserAuditLogPage from "../pages/UserAuditLogPage.jsx";
 import AdminDeletionRequestsPage from "../features/datasets/pages/AdminDeletionRequestsPage.jsx";
-import ReviewerDashboardPage from "../features/datasets/pages/ReviewerDashboardPage.jsx";
 import ReviewerQueuePage from "../features/datasets/pages/ReviewerQueuePage.jsx";
 import ReviewerArchiveRequestsPage from "../features/datasets/pages/ReviewerArchiveRequestsPage.jsx";
 import AdminArchivedDatasetsPage from "../features/datasets/pages/AdminArchivedDatasetsPage.jsx";
@@ -46,7 +43,12 @@ import MyAccessPage from "../pages/MyAccessPage.jsx";
 
 import { useAuth } from "../context/useAuth";
 import { getDashboardPath, isAdmin, isProfileComplete } from "../utils/userRoles";
-import DashboardGuard from "./DashboardGuard.jsx";
+
+function PreserveQueryRedirect({ to }) {
+  const [searchParams] = useSearchParams();
+  const qs = searchParams.toString();
+  return <Navigate to={qs ? `${to}?${qs}` : to} replace />;
+}
 
 function ProtectedRoute({ children }) {
   const { isAuthenticated, loading } = useAuth();
@@ -97,7 +99,7 @@ function ProfileCompleteRoute({ children }) {
   }
 
   if (!isProfileComplete(user)) {
-    return <Navigate to="/researcher-dashboard?incomplete=1" replace />;
+    return <Navigate to="/dashboard?incomplete=1" replace />;
   }
 
   return children;
@@ -158,22 +160,14 @@ export default function AppRoutes() {
         <ProtectedRoute><ResearchInterestsOnboardingPage /></ProtectedRoute>
       } />
       <Route path="/dashboard" element={
-        <ProtectedRoute><DashboardRouter /></ProtectedRoute>
+        <ProtectedRoute><UnifiedDashboardPage /></ProtectedRoute>
       } />
-      {/* /user-dashboard no longer exists as its own page — redirect any
-          old links/bookmarks straight to the single dashboard. */}
-      <Route path="/user-dashboard" element={<Navigate to="/researcher-dashboard" replace />} />
-      <Route path="/researcher-dashboard" element={
-        <ProtectedRoute>
-          <DashboardGuard expectedDashboard="/researcher-dashboard">
-            <ResearcherDashboardPage />
-          </DashboardGuard>
-        </ProtectedRoute>
-      } />
-      <Route path="/reviewer-dashboard" element={
-        <ProtectedRoute><ReviewerDashboardPage /></ProtectedRoute>
-      } />
-      <Route path="/reviewer/dashboard" element={<Navigate to="/reviewer-dashboard" replace />} />
+      {/* Old role dashboards all land on the single home. */}
+      <Route path="/user-dashboard" element={<PreserveQueryRedirect to="/dashboard" />} />
+      <Route path="/researcher-dashboard" element={<PreserveQueryRedirect to="/dashboard" />} />
+      <Route path="/reviewer-dashboard" element={<PreserveQueryRedirect to="/dashboard" />} />
+      <Route path="/reviewer/dashboard" element={<PreserveQueryRedirect to="/dashboard" />} />
+      <Route path="/admin-dashboard" element={<PreserveQueryRedirect to="/dashboard" />} />
       <Route path="/reviewer/review-queue" element={
         <ProtectedRoute><ReviewerQueuePage /></ProtectedRoute>
       } />
@@ -193,9 +187,6 @@ export default function AppRoutes() {
       } />
       <Route path="/admin/archived-datasets" element={
         <AdminRoute><AdminArchivedDatasetsPage /></AdminRoute>
-      } />
-      <Route path="/admin-dashboard" element={
-        <AdminRoute><AdminDashboardPage /></AdminRoute>
       } />
       <Route path="/access-management" element={<ProtectedRoute><AccessManagementPage /></ProtectedRoute>} />
       <Route path="/audit-log" element={<ProtectedRoute><UserAuditLogPage /></ProtectedRoute>} />

@@ -273,7 +273,7 @@ export default function ReviewerQueuePage() {
       <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4 mb-6">
         <div>
           <Link
-            to="/reviewer-dashboard"
+            to="/dashboard"
             className="inline-flex items-center gap-1.5 text-xs font-semibold text-gray-500 hover:text-navy transition mb-2"
           >
             <ArrowLeft className="w-3.5 h-3.5" />

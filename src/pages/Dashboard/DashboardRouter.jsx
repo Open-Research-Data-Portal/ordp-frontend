@@ -2,6 +2,7 @@ import { Navigate } from "react-router-dom";
 import { useAuth } from "../../context/useAuth";
 import { getDashboardPath } from "../../utils/userRoles";
 
+/** Kept for old imports; always sends the user to the single home. */
 export default function DashboardRouter() {
   const { user, loading } = useAuth();
 
@@ -13,7 +14,5 @@ export default function DashboardRouter() {
     );
   }
 
-  const redirectPath = getDashboardPath(user);
-  console.log("📍 DashboardRouter redirecting to:", redirectPath);
-  return <Navigate to={redirectPath} replace />;
+  return <Navigate to={getDashboardPath(user)} replace />;
 }

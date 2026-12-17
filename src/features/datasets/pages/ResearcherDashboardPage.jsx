@@ -72,7 +72,7 @@ function DashboardError({ title }) {
   );
 }
 
-export default function ResearcherDashboardPage() {
+export default function ResearcherDashboardPage({ embedded = false }) {
   const { user } = useAuth();
   const navigate = useNavigate();
   const [searchParams, setSearchParams] = useSearchParams();
@@ -221,9 +221,16 @@ export default function ResearcherDashboardPage() {
     return () => { active = false; };
   }, [loadingFeed, feed.length]);
 
-  return (
-    <DashboardShell title="Researcher Dashboard" subtitle="Manage your datasets and track engagement">
-      <ProfileSavedNotice />
+  const body = (
+    <>
+      {embedded ? (
+        <div className="mb-6">
+          <h2 className="text-xl font-serif font-bold text-navy">My work</h2>
+          <p className="text-sm text-gray-500 mt-1">Datasets, activity, and recommendations</p>
+        </div>
+      ) : (
+        <ProfileSavedNotice />
+      )}
       {showProfileBanner && (
         <div className="flex items-center justify-between gap-4 bg-gold-light border border-gold/30 rounded-xl px-5 py-4 mb-8 animate-fade-in-up">
           <div className="flex items-start gap-3">
@@ -699,6 +706,13 @@ export default function ResearcherDashboardPage() {
           )}
         </div>
       </section>
+    </>
+  );
+
+  if (embedded) return body;
+  return (
+    <DashboardShell title="Researcher Dashboard" subtitle="Manage your datasets and track engagement">
+      {body}
     </DashboardShell>
   );
 }

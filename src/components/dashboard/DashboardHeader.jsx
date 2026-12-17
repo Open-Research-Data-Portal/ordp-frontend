@@ -1,5 +1,5 @@
 import { useState, useEffect, useRef, useMemo } from "react";
-import { Link, useNavigate, useLocation } from "react-router-dom";
+import { Link, useNavigate } from "react-router-dom";
 import {
   Search,
   Bell,
@@ -14,11 +14,6 @@ import {
   ExternalLink,
   CheckCheck,
   Loader2,
-  Check,
-  Sparkles,
-  ShieldCheck,
-  ClipboardCheck,
-  LayoutGrid,
   Shield,
   Settings,
   LogOut,
@@ -29,8 +24,6 @@ import {
   getMediaUrl,
   getProfilePicture,
   getAvailableRoles,
-  getActiveRole,
-  setActiveRole,
   isAdmin,
 } from "../../utils/userRoles";
 import {
@@ -84,7 +77,6 @@ export default function DashboardHeader({
   const bellRef = useRef(null);
   const profileRef = useRef(null);
   const navigate = useNavigate();
-  const location = useLocation();
   const { user, logout } = useAuth();
 
   useEffect(() => {
@@ -195,19 +187,15 @@ export default function DashboardHeader({
     }
   };
 
-  const activeRole = getActiveRole(user);
   const availableRoles = getAvailableRoles(user);
   // Memoize avatarUrl so we don't re-read from localStorage on every render.
   // The profile-picture cache in userRoles.js handles the heavy lifting;
   // useMemo adds a React-level guard so even that cheap call is skipped.
   const avatarUrl = useMemo(() => getProfilePicture(user), [user, roleTick]);
   const displayName = getDisplayName(user);
-
-  const handleSwitchRole = (role, path) => {
-    setActiveRole(role);
-    setProfileOpen(false);
-    navigate(path);
-  };
+  const roleLabels = availableRoles.map((role) =>
+    role === "admin" ? "Administrator" : role === "reviewer" ? "Reviewer" : "Researcher"
+  );
 
   const handleLogout = async () => {
     setProfileOpen(false);
@@ -238,26 +226,18 @@ export default function DashboardHeader({
         )}
       </div>
 
-      {/* Top Search Bar: only on researcher dashboard / public pages, hidden on admin & reviewer */}
-      {location.pathname.startsWith("/admin") ||
-      location.pathname.startsWith("/reviewer") ||
-      activeRole === "admin" ||
-      activeRole === "reviewer" ? (
-        <div className="flex-1 min-w-0 mx-2 sm:mx-4 lg:mx-6" />
-      ) : (
-        <form onSubmit={handleSearch} className="flex-1 min-w-0 max-w-none mx-2 sm:mx-4 lg:mx-6">
-          <div className="relative">
-            <Search className="w-4 h-4 text-gray-400 absolute left-4 top-1/2 -translate-y-1/2" />
-            <input
-              type="text"
-              value={query}
-              onChange={(e) => setQuery(e.target.value)}
-              placeholder="Search datasets, researchers, keywords…"
-              className="w-full bg-gray-50 border border-border rounded-xl pl-11 pr-4 py-2.5 text-sm placeholder:text-gray-400 focus:outline-none focus:ring-2 focus:ring-gold/30 focus:border-gold focus:bg-white transition-colors"
-            />
-          </div>
-        </form>
-      )}
+      <form onSubmit={handleSearch} className="flex-1 min-w-0 max-w-none mx-2 sm:mx-4 lg:mx-6">
+        <div className="relative">
+          <Search className="w-4 h-4 text-gray-400 absolute left-4 top-1/2 -translate-y-1/2" />
+          <input
+            type="text"
+            value={query}
+            onChange={(e) => setQuery(e.target.value)}
+            placeholder="Search datasets, researchers, keywords…"
+            className="w-full bg-gray-50 border border-border rounded-xl pl-11 pr-4 py-2.5 text-sm placeholder:text-gray-400 focus:outline-none focus:ring-2 focus:ring-gold/30 focus:border-gold focus:bg-white transition-colors"
+          />
+        </div>
+      </form>
 
       <div className="flex items-center gap-2 shrink-0">
         {/* Notification Bell with Dropdown */}
@@ -429,93 +409,19 @@ export default function DashboardHeader({
                   <div className="min-w-0 flex-1">
                     <p className="text-sm font-bold text-white truncate">{displayName}</p>
                     <p className="text-xs text-slate-300 truncate">{user?.email || ""}</p>
-                    <span className="inline-block mt-1 text-[10px] font-semibold uppercase tracking-wider px-2 py-0.5 rounded-full bg-gold/20 text-gold border border-gold/30">
-                      {activeRole === "admin"
-                        ? "Administrator"
-                        : activeRole === "reviewer"
-                        ? "Reviewer"
-                        : "Researcher"}
-                    </span>
+                    <div className="flex flex-wrap gap-1 mt-1.5">
+                      {roleLabels.map((label) => (
+                        <span
+                          key={label}
+                          className="inline-block text-[10px] font-semibold uppercase tracking-wider px-2 py-0.5 rounded-full bg-gold/20 text-gold border border-gold/30"
+                        >
+                          {label}
+                        </span>
+                      ))}
+                    </div>
                   </div>
                 </div>
               </div>
-
-              {/* Role Switcher Section (if user has multiple roles) */}
-              {availableRoles.length > 1 && (
-                <div className="p-3 border-b border-slate-100 bg-[#FBF8F0]/80">
-                  <p className="text-[11px] font-bold text-navy/70 uppercase tracking-wider px-2 mb-2 flex items-center gap-1.5">
-                    <Sparkles className="w-3.5 h-3.5 text-gold-dark" />
-                    Switch Role
-                  </p>
-                  <div className="space-y-1">
-                    {availableRoles.map((role) => {
-                      const isActive = activeRole === role;
-                      const roleMeta = {
-                        admin: {
-                          label: "Administrator",
-                          desc: "Console, user management, audit",
-                          icon: ShieldCheck,
-                          path: "/admin-dashboard",
-                        },
-                        reviewer: {
-                          label: "Reviewer",
-                          desc: "Peer reviews & moderation queue",
-                          icon: ClipboardCheck,
-                          path: "/reviewer-dashboard",
-                        },
-                        user: {
-                          label: "Researcher",
-                          desc: "My datasets, upload, exploration",
-                          icon: LayoutGrid,
-                          path: "/researcher-dashboard",
-                        },
-                      }[role] || {
-                        label: role,
-                        desc: "Personal dashboard",
-                        icon: LayoutGrid,
-                        path: "/researcher-dashboard",
-                      };
-                      const Icon = roleMeta.icon;
-
-                      return (
-                        <button
-                          key={role}
-                          type="button"
-                          onClick={() => handleSwitchRole(role, roleMeta.path)}
-                          className={`w-full flex items-center justify-between p-2.5 rounded-xl text-left transition cursor-pointer ${
-                            isActive
-                              ? "bg-white text-navy font-semibold shadow-xs border border-gold/50"
-                              : "text-slate-600 hover:bg-white/80 hover:text-navy"
-                          }`}
-                        >
-                          <div className="flex items-center gap-2.5 min-w-0">
-                            <div
-                              className={`p-1.5 rounded-lg shrink-0 ${
-                                isActive
-                                  ? "bg-gold/20 text-gold-dark"
-                                  : "bg-slate-100 text-slate-500"
-                              }`}
-                            >
-                              <Icon className="w-4 h-4" />
-                            </div>
-                            <div className="min-w-0">
-                              <p className="text-xs font-bold leading-tight truncate">
-                                {roleMeta.label}
-                              </p>
-                              <p className="text-[10px] text-slate-400 truncate">
-                                {roleMeta.desc}
-                              </p>
-                            </div>
-                          </div>
-                          {isActive && (
-                            <Check className="w-4 h-4 text-emerald-600 shrink-0 ml-2" />
-                          )}
-                        </button>
-                      );
-                    })}
-                  </div>
-                </div>
-              )}
 
               {/* Navigation links */}
               <div className="p-2 space-y-1">

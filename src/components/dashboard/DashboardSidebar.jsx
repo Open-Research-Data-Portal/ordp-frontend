@@ -10,7 +10,6 @@ import {
   Users,
   Database,
   Bookmark,
-  Plus,
   Shield,
   ScrollText,
   Bell,
@@ -21,75 +20,51 @@ import {
   KeyRound,
 } from "lucide-react";
 import { useAuth } from "../../context/useAuth";
-import { getDashboardPath, isResearcher, getActiveRole } from "../../utils/userRoles";
+import { getDashboardPath, isAdmin, isReviewer } from "../../utils/userRoles";
 import logo from "../../assets/aastulogo.png";
 import { getMyResources } from "../../api/accessControl";
 
-const ROLE_CONFIG = {
-  user: {
-    title: "AASTU ORDP",
-    subtitle: "Open Research Data",
-    cta: { label: "New Submission", to: "/datasets/contribute", icon: Plus },
-    nav: [
-      { label: "Dashboard", icon: LayoutGrid, to: "/researcher-dashboard" },
-      { label: "Other Datasets", icon: Database, to: "/datasets" },
-      { label: "Archived", icon: Archive, to: "/archived-datasets" },
-      { label: "Bookmarks", icon: Bookmark, to: "/bookmarks" },
-      { label: "Notifications", icon: Bell, to: "/notifications" },
-      { label: "Access", icon: Shield, to: "/access-management" },
-      { label: "Settings", icon: Settings, to: "/profile" },
-    ],
-  },
-  researcher: {
-    title: "AASTU ORDP",
-    subtitle: "Open Research Data",
-    nav: [
-      { label: "Dashboard", icon: LayoutGrid, to: "/researcher-dashboard" },
-      { label: "My Datasets", icon: FolderKanban, to: "/my-datasets" },
-      { label: "Archived", icon: Archive, to: "/archived-datasets" },
-      { label: "Other Datasets", icon: Database, to: "/datasets" },
-      { label: "Bookmarks", icon: Bookmark, to: "/bookmarks" },
-      { label: "Notifications", icon: Bell, to: "/notifications" },
-      { label: "Access", icon: Shield, to: "/access-management" },
-      { label: "Settings", icon: Settings, to: "/profile" },
-    ],
-  },
-  reviewer: {
-    title: "AASTU ORDP",
-    subtitle: "Open Research Data",
-    nav: [
-      { label: "Dashboard", icon: LayoutGrid, to: "/reviewer-dashboard" },
-      { label: "Datasets", icon: Database, to: "/datasets" },
-      { label: "Review Datasets", icon: ClipboardCheck, to: "/reviewer/review-queue" },
-      { label: "Archive Requests", icon: Archive, to: "/reviewer/archive-requests" },
-      { label: "Notifications", icon: Bell, to: "/notifications" },
-      { label: "Access", icon: Shield, to: "/access-management" },
-      { label: "Settings", icon: Settings, to: "/profile" },
-    ],
-  },
-  admin: {
-    title: "AASTU ORDP",
-    subtitle: "Open Research Data",
-    cta: { label: "System Audit", to: "/admin-dashboard?tab=audit", icon: Shield },
-    nav: [
-      { label: "Overview", icon: LayoutGrid, to: "/admin-dashboard" },
-      { label: "Datasets", icon: Database, to: "/admin-dashboard?tab=datasets" },
-      { label: "Audit Log", icon: ScrollText, to: "/admin/audit-log" },
-      { label: "Archived", icon: Archive, to: "/admin/archived-datasets" },
-      { label: "Users", icon: Users, to: "/admin-dashboard?tab=users" },
-      { label: "Access", icon: Shield, to: "/access-management" },
-      { label: "Settings", icon: Settings, to: "/admin/settings" },
-      { label: "Notifications", icon: Bell, to: "/notifications" },
-    ],
-  },
+const BRAND = {
+  title: "AASTU ORDP",
+  subtitle: "Open Research Data",
 };
 
-function getRoleKey(user) {
-  const active = getActiveRole(user);
-  if (active === "admin") return "admin";
-  if (active === "reviewer") return "reviewer";
-  if (active === "researcher" || isResearcher(user)) return "researcher";
-  return "user";
+/** One menu for the signed-in person: every link they are allowed to use. */
+function buildNavItems(user) {
+  const admin = isAdmin(user);
+  const reviewer = isReviewer(user) || admin;
+  const items = [
+    { label: "Dashboard", icon: LayoutGrid, to: "/dashboard" },
+    { label: "My Datasets", icon: FolderKanban, to: "/my-datasets" },
+    { label: "Other Datasets", icon: Database, to: "/datasets" },
+    { label: "Archived", icon: Archive, to: "/archived-datasets" },
+    { label: "Bookmarks", icon: Bookmark, to: "/bookmarks" },
+  ];
+  if (reviewer) {
+    items.push(
+      { label: "Review Datasets", icon: ClipboardCheck, to: "/reviewer/review-queue" },
+      { label: "Archive Requests", icon: Archive, to: "/reviewer/archive-requests" },
+    );
+  }
+  if (admin) {
+    items.push(
+      { label: "Users", icon: Users, to: "/dashboard?view=admin&tab=users" },
+      { label: "Admin Datasets", icon: Database, to: "/dashboard?view=admin&tab=datasets" },
+      { label: "Audit Log", icon: ScrollText, to: "/admin/audit-log" },
+      { label: "Admin Archived", icon: Archive, to: "/admin/archived-datasets" },
+    );
+  }
+  items.push(
+    { label: "Notifications", icon: Bell, to: "/notifications" },
+    { label: "Access", icon: Shield, to: "/access-management" },
+    { label: "My Access", icon: KeyRound, to: "/my-access" },
+    {
+      label: "Settings",
+      icon: Settings,
+      to: admin ? "/admin/settings" : "/profile",
+    },
+  );
+  return items;
 }
 
 function isNavActive(to, pathname, search) {
@@ -109,9 +84,9 @@ export default function DashboardSidebar({
 }) {
   const location = useLocation();
   const navigate = useNavigate();
-  const { logout, user, accessControlMe, refreshAccessControlMe } = useAuth();
-  const [, setRoleTick] = useState(0);
+  const { logout, user, refreshAccessControlMe } = useAuth();
   const [sharedResources, setSharedResources] = useState([]);
+  const admin = isAdmin(user);
 
   useEffect(() => {
     if (!user?.id) return;
@@ -137,26 +112,7 @@ export default function DashboardSidebar({
     };
   }, [user?.id, refreshAccessControlMe]);
 
-  useEffect(() => {
-    const handleRoleChanged = () => setRoleTick((t) => t + 1);
-    window.addEventListener("ordp:active-role-changed", handleRoleChanged);
-    return () => window.removeEventListener("ordp:active-role-changed", handleRoleChanged);
-  }, []);
-
-  const roleKey = getRoleKey(user);
-  const config = ROLE_CONFIG[roleKey];
-  // Every signed-in user needs the Access entry to request permissions.
-  // Management tabs inside the page remain protected by the user's grants.
-  // Work on a fresh list so dynamic entries are not duplicated across renders.
-  const navItems = [...config.nav];
-  if (roleKey !== "admin") {
-    const myAccessIndex = navItems.findIndex((item) => item.to === "/access-management" || item.to === "/profile");
-    navItems.splice(
-      myAccessIndex < 0 ? navItems.length : myAccessIndex,
-      0,
-      { label: "My Access", icon: KeyRound, to: "/my-access" }
-    );
-  }
+  const navItems = buildNavItems(user);
   if (sharedResources.length) {
     const accessIndex = navItems.findIndex((item) => item.to === "/access-management" || item.to === "/my-access");
     navItems.splice(accessIndex < 0 ? navItems.length : accessIndex, 0,
@@ -164,20 +120,21 @@ export default function DashboardSidebar({
   }
   const accessSections = [
     {
-      label: roleKey === "admin" ? "Access requests to review" : "Access requests",
+      label: admin ? "Access requests to review" : "Access requests",
       tab: "Access Requests",
       show: true,
     },
     {
-      label: roleKey === "admin" ? "Group requests to review" : "Group requests",
+      label: admin ? "Group requests to review" : "Group requests",
       tab: "Group Requests",
       show: true,
     },
-    { label: "Dataset permissions", tab: "Resources & Permissions", show: roleKey === "admin" },
+    { label: "Dataset permissions", tab: "Resources & Permissions", show: admin },
   ].filter((section) => section.show).map((section) => ({
     ...section, to: `/access-management?tab=${encodeURIComponent(section.tab)}`,
   }));
   const dashboardPath = getDashboardPath(user);
+  const config = BRAND;
   const { pathname, search } = location;
   const [accessExpanded, setAccessExpanded] = useState(null);
   const onAccessPage = pathname.startsWith("/access-management");

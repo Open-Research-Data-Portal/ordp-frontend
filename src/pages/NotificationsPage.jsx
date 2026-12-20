@@ -23,6 +23,8 @@ import {
   ChevronDown,
   ChevronUp,
   ArrowRight,
+  GitBranch,
+  AlertTriangle,
 } from "lucide-react";
 import DashboardShell from "../components/dashboard/DashboardShell";
 import { decideAccessRequestAsOwner } from "../api/sharing";
@@ -40,6 +42,10 @@ import {
 function getIconForType(type) {
   const t = String(type || "").toLowerCase();
   switch (true) {
+    case t.includes("changes_requested"):
+      return <AlertTriangle className="w-5 h-5 text-amber-600" />;
+    case t.includes("new_version") || t.includes("version") || t.includes("release"):
+      return <GitBranch className="w-5 h-5 text-emerald-600" />;
     case t.includes("category_approv") || (t.includes("category") && t.includes("approv")):
       return <CheckCircle2 className="w-5 h-5 text-emerald-600" />;
     case t.includes("category_reject") || (t.includes("category") && t.includes("reject")):

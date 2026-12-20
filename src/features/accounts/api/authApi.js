@@ -4,7 +4,7 @@
  * axios instance (src/api/client.js), whose baseURL comes from
  * VITE_API_BASE_URL. No endpoint is hardcoded to a local server.
  */
-import client from "../../../api/client";
+import client, { refreshTokens } from "../../../api/client";
 import { formatApiError } from "../../../utils/errorFormatter"; // shared axios instance
 
 const BASE = "/accounts";
@@ -68,8 +68,7 @@ export async function logout(refreshToken) {
  */
 export async function refresh(refreshToken) {
   try {
-    const { data } = await client.post(`${BASE}/refresh/`, { refresh: refreshToken });
-    return data; // { access, refresh }
+    return await refreshTokens();
   } catch (err) {
     throw normalizeError(err, { isRefreshEndpoint: true });
   }
@@ -397,10 +396,10 @@ function normalizeError(
   }
 
   if (body?.error) {
-    const formatted = formatApiError({ response: { data: body } });
+    const formatted = formatApiError({ response: { data: body } }, body.error?.message);
     return new AuthApiError({
       code: body.error.code,
-      message: formatted,
+      message: formatted || body.error?.message || "Invalid credentials.",
       field: body.error.field,
       status,
       fieldErrors: body.error.field ? { [body.error.field]: formatted } : {},

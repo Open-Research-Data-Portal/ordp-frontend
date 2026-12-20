@@ -13,8 +13,17 @@ import {
   TrendingUp,
   TrendingDown,
   Edit3,
+  Pencil,
   CheckCircle2,
+  History,
+  Copy,
+  Check,
 } from "lucide-react";
+import ProposeRevisionModal from "../features/datasets/components/ProposeRevisionModal";
+import ChangeVisibilityModal from "../features/datasets/components/ChangeVisibilityModal";
+import VersionHistoryDrawer from "../features/datasets/components/VersionHistoryDrawer";
+import PidDoiCard from "../features/datasets/components/PidDoiCard";
+import CitationCard from "../features/datasets/components/CitationCard";
 import {
   LineChart,
   Line,
@@ -24,6 +33,7 @@ import {
   Tooltip,
   ResponsiveContainer,
 } from "recharts";
+import { useOptionalToast } from "../context/ToastContext";
 import { getDatasetById } from "../api/datasets";
 import { getDownloadUrl, requestShareAccess, shareDatasetWith } from "../api/sharing";
 import { createRequest, getCatalog } from "../api/accessControl";
@@ -31,7 +41,7 @@ import * as datasetsApi from "../features/datasets/hooks/datasetsApi";
 import DashboardAwareLayout from "../layouts/DashboardAwareLayout";
 import { getDatasetImage } from "../utils/datasetImage";
 import { useAuth } from "../context/useAuth";
-import { getDashboardPath } from "../utils/userRoles";
+import { getDashboardPath, isAdmin } from "../utils/userRoles";
 import TabularPreview from "../components/ui/TabularPreview";
 
 const DEFAULT_REQUEST_PERMISSIONS = ["dataset.view", "dataset.download"];
@@ -207,18 +217,21 @@ function normalizeDataset(raw) {
   return {
     ...raw,
     id: raw.id, // needed by download/share API calls
-    visibility: raw.visibility, // ASSUMPTION: field name on DatasetSerializer — confirm/adjust if different
+    visibility: raw.visibility,
     license: raw.license || "CC-BY-4.0",
     license_info: raw.license_info || getLicenseInfo(raw.license),
     license_rights_confirmed: Boolean(raw.license_rights_confirmed),
     license_custom_terms: raw.license_custom_terms || "",
     title: raw.title,
+    owner: raw.owner,
     owner_id: ownerId,
     owner_email: ownerEmail,
     owner_username: ownerUsername,
     owner_name: ownerName,
     is_owner: Boolean(raw.is_owner),
     can_edit: Boolean(raw.can_edit),
+    status: raw.status || "published",
+    version: raw.version || "1.0.0",
     description: meta.description || raw.description || "",
     author: {
       name: ownerName,
@@ -226,8 +239,33 @@ function normalizeDataset(raw) {
     },
     updatedLabel: formatRelativeDate(raw.updated_at) || "—",
     thumbnailUrl: getDatasetImage(raw),
-    tags: meta.keywords || [],
+    tags: Array.isArray(meta.keywords) && meta.keywords.length > 0 ? meta.keywords : (Array.isArray(raw.keywords) ? raw.keywords : (Array.isArray(raw.tags) ? raw.tags : [])),
+    keywords: Array.isArray(meta.keywords) && meta.keywords.length > 0 ? meta.keywords : (Array.isArray(raw.keywords) ? raw.keywords : (Array.isArray(raw.tags) ? raw.tags : [])),
     aboutText: meta.description || raw.description || "No description provided.",
+    coverage: meta.geographic_coverage ?? meta.coverage ?? raw.coverage ?? "",
+    geographic_coverage: meta.geographic_coverage ?? meta.coverage ?? raw.coverage ?? "",
+    characteristics: Array.isArray(meta.characteristics) ? meta.characteristics : (Array.isArray(raw.characteristics) ? raw.characteristics : []),
+    associated_tasks: meta.associated_tasks ?? raw.associated_tasks ?? "",
+    feature_type: meta.feature_type ?? raw.feature_type ?? "",
+    subject_name: meta.subject_name ?? raw.subject_name ?? "",
+    collaborators_note: meta.collaborators_text ?? meta.collaborators_note ?? raw.collaborators_note ?? "",
+    collaborators_text: meta.collaborators_text ?? meta.collaborators_note ?? raw.collaborators_note ?? "",
+    related_publication: meta.related_resources ?? meta.related_publication ?? raw.related_publication ?? "",
+    related_resources: meta.related_resources ?? meta.related_publication ?? raw.related_publication ?? "",
+    citation_notes: meta.citation_notes ?? raw.citation_notes ?? "",
+    category: meta.category_name ?? raw.category ?? null,
+    languages: Array.isArray(meta.languages) ? meta.languages : (Array.isArray(raw.languages) ? raw.languages : []),
+    creators: Array.isArray(meta.creators) && meta.creators.length > 0 ? meta.creators : (Array.isArray(raw.contributors) ? raw.contributors : []),
+    contributors: Array.isArray(raw.contributors) ? raw.contributors : [],
+    metadata: meta,
+    files: files,
+    doi: raw.doi || null,
+    doi_status: raw.doi_status || (raw.doi ? "registered" : "not_configured"),
+    doi_url: raw.doi_url || null,
+    published_release_id: raw.published_release_id ?? raw.published_release?.id ?? null,
+    published_release: raw.published_release ?? null,
+    ordp_concept_pid: raw.ordp_concept_pid ?? null,
+    raw_dataset: raw,
     dataFile: primaryFile
       ? {
           name: primaryFile.original_filename || primaryFile.file_key || "data file",
@@ -252,12 +290,38 @@ function normalizeDataset(raw) {
             }
           : MOCK_DATASET.dataFile),
     dataExplorer: {
-      version: raw.version ? String(raw.version) : MOCK_DATASET.dataExplorer.version, // FIXME: no per-file version breakdown from backend yet
+      version: raw.version ? String(raw.version) : "1.0.0",
       sizeLabel: formatBytes(files.reduce((acc, f) => acc + (f.file_size || 0), 0)),
       fileCount: files.length,
-      columnCount: primaryFile?.columns?.length || MOCK_DATASET.dataExplorer.columnCount, // FIXME: backend doesn't return column count yet
+      columnCount: primaryFile?.columns?.length || (raw.data_preview?.columns?.length) || 0,
     },
-    metadataSections: MOCK_DATASET.metadataSections, // FIXME: no Collaborators/Coverage/DOI-citation endpoint yet
+    metadataSections: [
+      {
+        key: "collaborators",
+        label: "Collaborators",
+        content: meta.collaborators_note || raw.collaborators_text || "No external collaborators listed for this dataset yet.",
+      },
+      {
+        key: "authors",
+        label: "Authors",
+        content: Array.isArray(raw.contributors) && raw.contributors.length > 0
+          ? raw.contributors.map((c) => c.name + (c.affiliation ? ` (${c.affiliation})` : "")).join(", ")
+          : (raw.author || raw.owner_name || "Unknown Author"),
+      },
+      {
+        key: "coverage",
+        label: "Coverage",
+        content: meta.coverage || raw.coverage || "Coverage information not specified.",
+      },
+      {
+        key: "doi-citation",
+        label: "DOI & Citation",
+        content: (raw.doi || raw.ordp_concept_pid)
+          ? `Persistent Identifier (PID/DOI): ${raw.doi || raw.ordp_concept_pid}`
+          : "DOI pending — assigned upon publication approval.",
+        pid: raw.doi || raw.ordp_concept_pid || null,
+      },
+    ],
     activity: (() => {
       const localViews = Number(typeof localStorage !== "undefined" ? localStorage.getItem(`ordp_views_${raw.id}`) || 0 : 0);
       const localDownloads = Number(typeof localStorage !== "undefined" ? localStorage.getItem(`ordp_downloads_${raw.id}`) || 0 : 0);
@@ -273,6 +337,8 @@ function normalizeDataset(raw) {
     downloadsSeries: raw.downloads_series || [],
     is_archived: raw.is_archived ?? false,
     archived_at: raw.archived_at ?? null,
+    published_release_id: raw.published_release_id ?? null,
+    ordp_concept_pid: raw.ordp_concept_pid ?? null,
   };
 }
 
@@ -289,15 +355,17 @@ function VisibilityBadge({ visibility }) {
     public: "bg-emerald-50 text-emerald-700 border-emerald-200",
     institutional: "bg-blue-50 text-blue-700 border-blue-200",
     restricted: "bg-amber-50 text-amber-700 border-amber-200",
+    private: "bg-rose-50 text-rose-700 border-rose-200",
   };
   const labels = {
     public: "Public",
     institutional: "Institutional",
     restricted: "Restricted",
+    private: "Private",
   };
 
   const style = styles[visibility] || "bg-gray-50 text-gray-600 border-gray-200";
-  const label = labels[visibility] || "Unknown";
+  const label = labels[visibility] || visibility || "Unknown";
 
   return (
     <span
@@ -833,6 +901,7 @@ export default function DatasetViewPage() {
   const { id } = useParams();
   const navigate = useNavigate();
   const { user, isAuthenticated } = useAuth();
+  const { addToast } = useOptionalToast();
 
   const [dataset, setDataset] = useState(null);
   const [loading, setLoading] = useState(true);
@@ -846,6 +915,40 @@ export default function DatasetViewPage() {
   const [shareModalMode, setShareModalMode] = useState("download");
   const [linkCopied, setLinkCopied] = useState(false);
   const [revisionModalOpen, setRevisionModalOpen] = useState(false);
+  const [editingProposal, setEditingProposal] = useState(null);
+  const [proposals, setProposals] = useState([]);
+  const [historyDrawerOpen, setHistoryDrawerOpen] = useState(false);
+  const [copiedPidKey, setCopiedPidKey] = useState(false);
+  const [copiedCitation, setCopiedCitation] = useState(false);
+  const [showVisibilityModal, setShowVisibilityModal] = useState(false);
+
+  const isTrueOwner = Boolean(
+    dataset?.is_owner ||
+    (user && dataset && (
+      (dataset.owner && String(dataset.owner?.id || dataset.owner) === String(user.id || user.user_id || user.pk)) ||
+      (dataset.owner_id && String(dataset.owner_id) === String(user.id || user.user_id || user.pk)) ||
+      (dataset.owner_email && user.email && dataset.owner_email.toLowerCase() === user.email.toLowerCase()) ||
+      (dataset.owner_username && user.username && dataset.owner_username.toLowerCase() === user.username.toLowerCase()) ||
+      (dataset.owner_name && (user.full_name || user.username) && (
+        dataset.owner_name.toLowerCase() === (user.full_name || "").toLowerCase() ||
+        dataset.owner_name.toLowerCase() === (user.username || "").toLowerCase()
+      ))
+    ))
+  );
+
+  const isOwner = Boolean(isTrueOwner || dataset?.can_edit);
+
+  const isCoAuthorEditor = Boolean(
+    !isTrueOwner &&
+    Array.isArray(dataset?.contributors) &&
+    dataset.contributors.some((c) => {
+      const cUserId = c.user?.id || c.user_id || c.user;
+      const myId = user?.id || user?.user_id || user?.pk;
+      return String(cUserId) === String(myId) && c.contributor_type === "co_author" && c.permission === "edit";
+    })
+  );
+
+  const canManageVisibility = isTrueOwner || isCoAuthorEditor || isAdmin(user);
 
   useEffect(() => {
     let isMounted = true;
@@ -854,8 +957,14 @@ export default function DatasetViewPage() {
       setLoading(true);
       setError("");
       try {
-        const raw = await getDatasetById(id);
-        if (isMounted) setDataset(normalizeDataset(raw));
+        const [raw, proposalsData] = await Promise.all([
+          getDatasetById(id),
+          isAuthenticated ? datasetsApi.getDatasetProposals(id).catch(() => []) : Promise.resolve([]),
+        ]);
+        if (isMounted) {
+          setDataset(normalizeDataset(raw));
+          setProposals(Array.isArray(proposalsData) ? proposalsData : proposalsData?.results || []);
+        }
       } catch (err) {
         console.error("Failed to load dataset:", err);
         if (isMounted) setError(
@@ -872,7 +981,7 @@ export default function DatasetViewPage() {
 
     fetchDataset();
     return () => { isMounted = false; };
-  }, [id]);
+  }, [id, isAuthenticated]);
 
   if (loading) {
     return (
@@ -913,20 +1022,6 @@ export default function DatasetViewPage() {
       </DashboardAwareLayout>
     );
   }
-
-  const isOwner = Boolean(
-    dataset?.is_owner ||
-    dataset?.can_edit ||
-    (user && dataset && (
-      (dataset.owner_id && String(dataset.owner_id) === String(user.id || user.user_id)) ||
-      (dataset.owner_email && user.email && dataset.owner_email.toLowerCase() === user.email.toLowerCase()) ||
-      (dataset.owner_username && user.username && dataset.owner_username.toLowerCase() === user.username.toLowerCase()) ||
-      (dataset.owner_name && (user.full_name || user.username) && (
-        dataset.owner_name.toLowerCase() === (user.full_name || "").toLowerCase() ||
-        dataset.owner_name.toLowerCase() === (user.username || "").toLowerCase()
-      ))
-    ))
-  );
 
   const toggleSection = (key) => {
     setExpandedSections((prev) => {
@@ -1076,7 +1171,20 @@ export default function DatasetViewPage() {
                 <h1 className="text-3xl sm:text-4xl font-serif font-bold text-slate-900 leading-tight">
                   {dataset.title}
                 </h1>
-                <VisibilityBadge visibility={dataset.visibility} />
+                <div className="inline-flex items-center gap-1.5">
+                  <VisibilityBadge visibility={dataset.visibility} />
+                  {canManageVisibility && (
+                    <button
+                      type="button"
+                      onClick={() => setShowVisibilityModal(true)}
+                      className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-semibold text-slate-700 bg-slate-100 hover:bg-slate-200 border border-slate-300 transition"
+                      title="Change dataset visibility"
+                    >
+                      <Pencil size={11} />
+                      <span>Change</span>
+                    </button>
+                  )}
+                </div>
                 <LicenseBadge license={dataset.license} licenseInfo={dataset.license_info} />
               </div>
               <div className="flex items-center gap-2 mb-3">
@@ -1121,12 +1229,32 @@ export default function DatasetViewPage() {
                     : "Share"}
                 </button>
 
-                {isAuthenticated && (
+                {dataset && isOwner && (
                   <button
                     type="button"
-                    onClick={() => setRevisionModalOpen(true)}
+                    onClick={() => navigate(`/datasets/${dataset.id}`)}
                     className="inline-flex items-center justify-center gap-2 rounded-xl border border-gray-200 px-5 py-2.5 text-sm font-semibold text-slate-900 hover:border-gray-300 transition"
-                    title="Request permission to propose revisions to this dataset"
+                  >
+                    <Edit3 size={16} />
+                    Manage Dataset
+                  </button>
+                )}
+
+                {isAuthenticated && dataset && !isOwner && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const existing = proposals.find((p) =>
+                        ["draft", "changes_requested"].includes(p.status)
+                      );
+                      if (existing) {
+                        navigate(`/datasets/${id}/proposals/${existing.id}/edit`);
+                      } else {
+                        navigate(`/datasets/${id}/proposals/new`);
+                      }
+                    }}
+                    className="inline-flex items-center justify-center gap-2 rounded-xl border border-gray-200 px-5 py-2.5 text-sm font-semibold text-slate-900 hover:border-gray-300 transition"
+                    title="Propose revisions to this dataset"
                   >
                     <Edit3 size={16} />
                     Propose Revision
@@ -1160,6 +1288,82 @@ export default function DatasetViewPage() {
         </div>
       </div>
 
+      {/* Active Proposals Banners for non-owner contributor/researcher */}
+      {proposals
+        .filter((p) => ["draft", "pending_review", "changes_requested", "stale"].includes(p.status))
+        .map((prop) => (
+          <div
+            key={prop.id}
+            className={`mt-4 p-5 rounded-2xl border flex flex-col sm:flex-row sm:items-center justify-between gap-4 ${
+              prop.status === "stale"
+                ? "bg-amber-50/70 border-amber-200 text-amber-900"
+                : prop.status === "changes_requested"
+                ? "bg-rose-50/70 border-rose-200 text-rose-900"
+                : prop.status === "pending_review"
+                ? "bg-blue-50/70 border-blue-200 text-blue-900"
+                : "bg-gray-50 border-gray-200 text-gray-800"
+            }`}
+          >
+            <div className="flex items-start gap-3">
+              <div className="mt-0.5">
+                <Edit3 size={18} />
+              </div>
+              <div>
+                <div className="flex items-center gap-2">
+                  <span className="font-bold text-xs uppercase tracking-wider">
+                    Proposal: {prop.declared_change_type || "revision"}
+                  </span>
+                  <span className="text-[10px] font-bold px-2 py-0.5 rounded-full uppercase bg-white/70">
+                    {prop.status.replace("_", " ")}
+                  </span>
+                </div>
+                <p className="text-xs mt-1 font-medium">{prop.change_summary || "Revision proposal in progress."}</p>
+                {prop.status === "changes_requested" && (
+                  <p className="text-[11px] mt-0.5 opacity-80">
+                    Reviewers requested changes before this proposal can be approved.
+                  </p>
+                )}
+              </div>
+            </div>
+
+            <div className="flex items-center gap-2 shrink-0 flex-wrap">
+              {(prop.status === "draft" || prop.status === "changes_requested") && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setEditingProposal(prop);
+                    setRevisionModalOpen(true);
+                  }}
+                  className="px-4 py-2 rounded-xl border border-gray-200 bg-white text-xs font-semibold text-gray-700 hover:bg-gray-100 transition"
+                >
+                  {prop.status === "changes_requested" ? "Edit & Resubmit" : "Edit Draft"}
+                </button>
+              )}
+              {prop.status === "draft" && (
+                <button
+                  type="button"
+                  onClick={async () => {
+                    try {
+                      await datasetsApi.submitDatasetProposal(prop.id);
+                      const [raw, pData] = await Promise.all([
+                        getDatasetById(id),
+                        datasetsApi.getDatasetProposals(id).catch(() => []),
+                      ]);
+                      setDataset(normalizeDataset(raw));
+                      setProposals(Array.isArray(pData) ? pData : pData?.results || []);
+                    } catch (err) {
+                      console.error("Failed to submit proposal:", err);
+                    }
+                  }}
+                  className="px-4 py-2 rounded-xl bg-navy hover:bg-navy-light text-white text-xs font-semibold transition"
+                >
+                  Submit for Review
+                </button>
+              )}
+            </div>
+          </div>
+        ))}
+
       {/* Data preview + Data Explorer */}
       <div className="mt-6 grid grid-cols-1 gap-6 lg:grid-cols-[1fr_260px]">
         <div className="rounded-2xl border border-gray-200 bg-white p-5 min-w-0 overflow-hidden">
@@ -1183,15 +1387,42 @@ export default function DatasetViewPage() {
           </div>
         </div>
 
-        <div className="rounded-2xl border border-gray-200 bg-white p-5">
-          <p className="text-sm font-bold text-slate-900">Data Explorer</p>
-          <p className="mt-2 text-xs font-semibold text-slate-800">
-            Version {dataset.dataExplorer.version} ({dataset.dataExplorer.sizeLabel})
-          </p>
-          <div className="mt-3 space-y-1.5 text-xs text-gray-500">
-            <p>{dataset.dataExplorer.fileCount} files</p>
-            <p>{dataset.dataExplorer.columnCount} columns total</p>
+        <div className="rounded-2xl border border-gray-200 bg-white p-5 flex flex-col justify-between">
+          <div>
+            <div className="flex items-center justify-between">
+              <p className="text-sm font-bold text-slate-900">Data Explorer</p>
+              <button
+                type="button"
+                onClick={() => setHistoryDrawerOpen(true)}
+                className="inline-flex items-center gap-1 text-[11px] font-bold text-gold hover:text-gold-dark transition"
+                title="View complete version history and persistent identifiers"
+              >
+                <History size={13} />
+                <span>History</span>
+              </button>
+            </div>
+            <p className="mt-2 text-xs font-semibold text-slate-800">
+              Version {dataset.dataExplorer.version} ({dataset.dataExplorer.sizeLabel})
+            </p>
+            <div className="mt-3 space-y-1.5 text-xs text-gray-500">
+              <p>{dataset.dataExplorer.fileCount} files</p>
+              <p>{dataset.dataExplorer.columnCount} columns total</p>
+            </div>
+            {dataset.ordp_concept_pid && (
+              <div className="mt-3 pt-3 border-t border-gray-100">
+                <span className="text-[10px] font-bold uppercase text-gray-400">Concept PID</span>
+                <p className="text-[11px] font-mono text-slate-700 truncate">{dataset.ordp_concept_pid}</p>
+              </div>
+            )}
           </div>
+          <button
+            type="button"
+            onClick={() => setHistoryDrawerOpen(true)}
+            className="mt-4 w-full py-2 rounded-xl border border-gray-200 bg-gray-50 hover:bg-gray-100 text-slate-700 text-xs font-semibold flex items-center justify-center gap-1.5 transition"
+          >
+            <History size={14} className="text-gold" />
+            <span>View All Versions</span>
+          </button>
         </div>
       </div>
 
@@ -1225,7 +1456,14 @@ export default function DatasetViewPage() {
                   />
                 </button>
                 {isOpen && (
-                  <p className="pb-3 text-sm text-gray-500">{section.content}</p>
+                  section.key === "doi-citation" ? (
+                    <div className="pb-4 space-y-4 pt-1">
+                      <PidDoiCard dataset={dataset} release={dataset.published_release} />
+                      <CitationCard dataset={dataset} release={dataset.published_release} />
+                    </div>
+                  ) : (
+                    <p className="pb-3 text-sm text-gray-500 whitespace-pre-line">{section.content}</p>
+                  )
                 )}
               </div>
             );
@@ -1310,9 +1548,57 @@ export default function DatasetViewPage() {
     )}
 
     {revisionModalOpen && (
-      <RevisionRequestModal
+      <ProposeRevisionModal
         dataset={dataset}
-        onClose={() => setRevisionModalOpen(false)}
+        existingProposal={editingProposal || undefined}
+        reviewerNote={
+          editingProposal?.status === "changes_requested"
+            ? (editingProposal?.reviewer_note || editingProposal?.change_request_reason || null)
+            : null
+        }
+        onClose={() => {
+          setRevisionModalOpen(false);
+          setEditingProposal(null);
+        }}
+        onSuccess={(res) => {
+          setRevisionModalOpen(false);
+          setEditingProposal(null);
+          addToast(
+            res?.status === "draft"
+              ? "Revision proposal saved as draft!"
+              : "Revision proposal submitted for review!",
+            "success"
+          );
+          Promise.all([
+            getDatasetById(id),
+            datasetsApi.getDatasetProposals(id).catch(() => []),
+          ]).then(([raw, pData]) => {
+            setDataset(normalizeDataset(raw));
+            setProposals(Array.isArray(pData) ? pData : pData?.results || []);
+          });
+        }}
+      />
+    )}
+
+    {historyDrawerOpen && (
+      <VersionHistoryDrawer
+        dataset={dataset}
+        onClose={() => setHistoryDrawerOpen(false)}
+      />
+    )}
+
+    {showVisibilityModal && (
+      <ChangeVisibilityModal
+        dataset={dataset}
+        currentUser={user}
+        onClose={() => setShowVisibilityModal(false)}
+        onSuccess={(newVisibility) => {
+          setDataset((prev) => ({ ...prev, visibility: newVisibility }));
+          addToast(`Dataset visibility successfully updated to ${newVisibility}!`, "success");
+          getDatasetById(id).then((raw) => {
+            setDataset(normalizeDataset(raw));
+          });
+        }}
       />
     )}
     </DashboardAwareLayout>

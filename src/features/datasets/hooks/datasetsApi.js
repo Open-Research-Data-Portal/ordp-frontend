@@ -429,8 +429,7 @@ export async function getDatasetVersions(datasetId) {
 }
 
 export async function getAdminPendingReviews() {
-  const { data } = await client.get(`${DATASETS_BASE}/admin/pending-reviews/`);
-  return data;
+  return [];
 }
 
 export async function getAdminUploadRequests() {
@@ -1028,6 +1027,249 @@ export async function getDatasets(params) {
     ? (Array.isArray(data) ? hydrateDatasetThumbnails(data) : { ...data, results: await hydrateDatasetThumbnails(data.results) })
     : data;
 }
+
+// -----------------------------------------------------------------------------
+// V2 Release, Proposal & Persistent Identifier (PID) API
+// -----------------------------------------------------------------------------
+
+/**
+ * Fetch release history for a dataset.
+ */
+export async function getDatasetReleases(datasetId) {
+  const { data } = await client.get(`${DATASETS_BASE}/${datasetId}/releases/`);
+  return data;
+}
+
+/**
+ * Fetch details of a specific immutable release.
+ */
+export async function getReleaseDetail(datasetId, releaseId) {
+  const { data } = await client.get(`${DATASETS_BASE}/${datasetId}/releases/${releaseId}/`);
+  return data;
+}
+
+/**
+ * Get direct verified download URL for a release file.
+ */
+export function getReleaseFileDownloadUrl(datasetId, releaseId, logicalFileId) {
+  return `/api/datasets/${datasetId}/releases/${releaseId}/files/${logicalFileId}/download/`;
+}
+
+/**
+ * Fetch all proposals for a dataset.
+ */
+export async function getDatasetProposals(datasetId) {
+  const { data } = await client.get(`${DATASETS_BASE}/${datasetId}/proposals/`);
+  return data;
+}
+
+/**
+ * Fetch a single proposal detail with votes and activity.
+ */
+export async function getProposalDetail(proposalId) {
+  const { data } = await client.get(`${DATASETS_BASE}/proposals/${proposalId}/`);
+  return data;
+}
+
+/**
+ * Create a new draft dataset proposal.
+ */
+export async function createDatasetProposal(datasetId, payload) {
+  const { data } = await client.post(`${DATASETS_BASE}/${datasetId}/proposals/`, payload);
+  return data;
+}
+
+/**
+ * Edit a draft proposal.
+ */
+export async function editDatasetProposal(proposalId, payload) {
+  const { data } = await client.patch(`${DATASETS_BASE}/proposals/${proposalId}/edit/`, payload);
+  return data;
+}
+
+/**
+ * Submit a draft proposal for review (or auto-publish if formatting patch).
+ */
+export async function submitDatasetProposal(proposalId) {
+  const { data } = await client.post(`${DATASETS_BASE}/proposals/${proposalId}/submit/`);
+  return data;
+}
+
+/**
+ * Cancel a draft proposal.
+ */
+export async function cancelDatasetProposal(proposalId, reason = "") {
+  const { data } = await client.post(`${DATASETS_BASE}/proposals/${proposalId}/cancel/`, { reason });
+  return data;
+}
+
+/**
+ * Reviewer requests changes on a pending proposal.
+ */
+export async function requestProposalChanges(proposalId, reason) {
+  const { data } = await client.post(`${DATASETS_BASE}/proposals/${proposalId}/request-changes/`, { reason });
+  return data;
+}
+
+/**
+ * Submitter resubmits a proposal after revising requested changes.
+ */
+export async function resubmitProposal(proposalId) {
+  const { data } = await client.post(`${DATASETS_BASE}/proposals/${proposalId}/revise/`);
+  return data;
+}
+
+/**
+ * Revise a changes_requested proposal: PATCH + resubmit in one step.
+ * Sends updated metadata to /revise/ endpoint which re-opens the proposal for review.
+ */
+export async function reviseRequestedProposal(proposalId, payload) {
+  // First edit the proposal content, then trigger the revise (resubmit) action
+  await client.patch(`${DATASETS_BASE}/proposals/${proposalId}/edit/`, payload);
+  const { data } = await client.post(`${DATASETS_BASE}/proposals/${proposalId}/revise/`);
+  return data;
+}
+
+/**
+ * Reviewer casts vote on a proposal (approve / reject).
+ */
+export async function voteOnProposal(proposalId, { vote, reason = "" }) {
+  const { data } = await client.post(`${DATASETS_BASE}/proposals/${proposalId}/vote/`, { vote, reason });
+  return data;
+}
+
+/**
+ * Reviewer or Admin publishes an approved proposal as a new release.
+ */
+export async function publishProposal(proposalId, payload = {}) {
+  const { data } = await client.post(`${DATASETS_BASE}/proposals/${proposalId}/publish/`, payload);
+  return data;
+}
+
+/**
+ * Rebase a stale proposal onto the current published release.
+ */
+export async function rebaseStaleProposal(proposalId) {
+  const { data } = await client.post(`${DATASETS_BASE}/proposals/${proposalId}/rebase/`);
+  return data;
+}
+
+/**
+ * Initialize chunked upload session for a proposal file.
+ */
+export async function initProposalUpload(datasetId, proposalId) {
+  const { data } = await client.post(`${DATASETS_BASE}/${datasetId}/proposals/${proposalId}/upload/init/`);
+  return data;
+}
+
+/**
+ * Complete proposal file upload and attach to proposal.
+ */
+export async function completeProposalUpload(datasetId, proposalId, uploadSessionId, payload) {
+  const { data } = await client.post(
+    `${DATASETS_BASE}/${datasetId}/proposals/${proposalId}/upload/complete/${uploadSessionId}/`,
+    payload
+  );
+  return data;
+}
+
+/**
+ * Remove a file from a draft proposal.
+ */
+export async function removeProposalFile(datasetId, proposalId, logicalFileId) {
+  const { data } = await client.delete(
+    `${DATASETS_BASE}/${datasetId}/proposals/${proposalId}/files/${logicalFileId}/remove/`
+  );
+  return data;
+}
+
+/**
+ * Reviewer queue of V2 proposals.
+ */
+export async function getProposalQueue(params = {}) {
+  const { data } = await client.get("/admin-panel/proposals/queue/", { params });
+  return data;
+}
+
+/**
+ * Get identifiers for a dataset or release.
+ */
+export async function getDatasetIdentifiers(datasetId) {
+  const { data } = await client.get(`${DATASETS_BASE}/${datasetId}/identifiers/`);
+  return data;
+}
+
+export async function getReleaseIdentifiers(datasetId, releaseId) {
+  const { data } = await client.get(`${DATASETS_BASE}/${datasetId}/releases/${releaseId}/identifiers/`);
+  return data;
+}
+
+/**
+ * Fetch comparison diff for a revision proposal (metadata diff and file diff).
+ */
+export async function getProposalComparison(proposalId) {
+  const { data } = await client.get(`${DATASETS_BASE}/proposals/${proposalId}/comparison/`);
+  return data;
+}
+
+/**
+ * Compare two immutable dataset releases (metadata diff and file diff).
+ */
+export async function compareReleases(datasetId, baseReleaseId, targetReleaseId) {
+  const { data } = await client.get(`${DATASETS_BASE}/${datasetId}/releases/compare/`, {
+    params: { base: baseReleaseId, target: targetReleaseId },
+  });
+  return data;
+}
+
+/**
+ * Withdraw a published release (owner, admin, or assigned reviewer).
+ */
+export async function withdrawRelease(datasetId, releaseId, reason) {
+  const { data } = await client.post(`${DATASETS_BASE}/${datasetId}/releases/${releaseId}/withdraw/`, {
+    reason,
+  });
+  return data;
+}
+
+/**
+ * Resolve an ORDP persistent identifier (PID).
+ */
+export async function resolvePid(pid) {
+  const { data } = await client.get(`${DATASETS_BASE}/id/${encodeURIComponent(pid)}/`);
+  return data;
+}
+
+/**
+ * Fetch DataCite XML metadata for an identifier.
+ */
+export async function getPidDataCiteMetadata(datasetId, identifierId) {
+  const { data } = await client.get(
+    `${DATASETS_BASE}/${datasetId}/identifiers/${identifierId}/datacite-metadata/`
+  );
+  return data;
+}
+
+/**
+ * Administrator or Lead Reviewer resolves a tied proposal vote.
+ */
+export async function resolveProposalTie(proposalId, { decision, reason }) {
+  const { data } = await client.post(`${DATASETS_BASE}/proposals/${proposalId}/resolve-tie/`, { decision, reason });
+  return data;
+}
+
+/**
+ * Change dataset visibility (Public, Private, Restricted) with audit reason.
+ */
+export async function changeDatasetVisibility(datasetId, { visibility, reason }) {
+  const { data } = await client.post(`${DATASETS_BASE}/${datasetId}/visibility/`, {
+    visibility,
+    reason,
+  });
+  return data;
+}
+
+
 
 
 export async function getLicensingOptions() {

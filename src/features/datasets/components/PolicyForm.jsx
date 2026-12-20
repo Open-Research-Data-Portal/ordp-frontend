@@ -87,7 +87,7 @@ export default function PolicyForm({ initialValues = {}, onSubmit, onBack, isSub
           </button>
           <button type="submit" className="bg-[#A67A0D] hover:bg-[#8f690b] text-white rounded-md px-7 py-3.5 text-base font-semibold disabled:opacity-60"
             disabled={isSubmitting}>
-            {isSubmitting && activeAction === "submit" ? "Submitting…" : "Submit for Review"}
+            {isSubmitting && activeAction === "submit" ? "Proceeding…" : "Review & Submit →"}
           </button>
         </div>
       </div>

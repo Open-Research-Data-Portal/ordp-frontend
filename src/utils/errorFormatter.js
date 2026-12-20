@@ -45,7 +45,6 @@ export function formatApiError(err, fallback = "An unexpected error occurred.") 
   if (!raw) {
     raw = err?.message || fallback;
   }
-
   const str = typeof raw === "string" ? raw : JSON.stringify(raw);
 
   // If str still contains HTML tags, strip them cleanly

@@ -22,6 +22,7 @@ import {
   X,
   Trash2,
   Upload,
+  Layers,
 } from "lucide-react";
 import DashboardShell from "../../../components/dashboard/DashboardShell";
 import { StatusBadge } from "../../../components/dashboard/dashboardUi";
@@ -119,6 +120,7 @@ export default function ReviewDatasetPage() {
   }, [user, navigate]);
 
   const [dataset, setDataset] = useState(null);
+  const [activeProposal, setActiveProposal] = useState(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
 
@@ -148,8 +150,17 @@ export default function ReviewDatasetPage() {
       setLoading(true);
       setError("");
       try {
-        const data = await datasetsApi.getDatasetDetail(datasetId);
-        if (active) setDataset(data);
+        const [data, propList] = await Promise.all([
+          datasetsApi.getDatasetDetail(datasetId),
+          datasetsApi.getDatasetProposals(datasetId).catch(() => []),
+        ]);
+        if (active) {
+          setDataset(data);
+          const pendingProp = (Array.isArray(propList) ? propList : propList?.results || []).find(
+            (p) => p.status === "pending_review"
+          );
+          setActiveProposal(pendingProp || null);
+        }
       } catch (err) {
         if (active) {
           const msg = formatApiError(err, "Could not load dataset details.");
@@ -317,9 +328,56 @@ export default function ReviewDatasetPage() {
   }
 
   const files = dataset.files || [];
+  const isPublished = dataset.status === "published" || Boolean(dataset.published_release_id);
 
   return (
     <DashboardShell title="Dataset Evaluation" subtitle={`Reviewing: ${dataset.title || "Dataset"}`}>
+      {/* Published Notice Banner */}
+      {isPublished && (
+        <div className="mb-6 p-4 rounded-2xl bg-amber-50 border border-amber-200 text-amber-900 shadow-xs">
+          <div className="flex items-start gap-3">
+            <Info className="w-5 h-5 text-amber-600 shrink-0 mt-0.5" />
+            <div className="flex-1">
+              <h4 className="font-bold text-sm">Dataset is Already Published</h4>
+              <p className="text-xs text-amber-800 mt-0.5">
+                Release v{dataset.published_release?.version || "1.0.0"} is currently live. Initial peer review rubric evaluation is complete.
+              </p>
+              {activeProposal ? (
+                <div className="mt-3 p-3 rounded-xl bg-white border border-amber-300 flex items-center justify-between gap-2">
+                  <div>
+                    <p className="text-xs font-bold text-navy">Active Revision Proposal Pending Review</p>
+                    <p className="text-[11px] text-gray-500">Proposal ID: {activeProposal.id.slice(0, 8)}… awaits committee vote.</p>
+                  </div>
+                  <Link
+                    to={`/admin-panel/proposals/${activeProposal.id}`}
+                    className="inline-flex items-center gap-1.5 text-xs font-semibold text-navy bg-gold hover:bg-gold-light px-3 py-1.5 rounded-lg transition"
+                  >
+                    Review Proposal &rarr;
+                  </Link>
+                </div>
+              ) : (
+                <div className="mt-3 flex items-center gap-3">
+                  <Link
+                    to={`/datasets/${datasetId}`}
+                    className="inline-flex items-center gap-1.5 text-xs font-semibold text-navy bg-white border border-amber-300 rounded-lg px-3 py-1.5 hover:bg-amber-100 transition"
+                  >
+                    <ExternalLink className="w-3.5 h-3.5 text-gold" />
+                    View Published Dataset
+                  </Link>
+                  <Link
+                    to="/reviewer/review-queue?tab=proposals"
+                    className="inline-flex items-center gap-1.5 text-xs font-semibold text-navy bg-gold hover:bg-gold-light rounded-lg px-3 py-1.5 transition"
+                  >
+                    <Layers className="w-3.5 h-3.5" />
+                    Revision Proposals Queue
+                  </Link>
+                </div>
+              )}
+            </div>
+          </div>
+        </div>
+      )}
+
       {/* Top Bar Navigation */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 mb-6 pb-4 border-b border-border">
         <Link
@@ -543,6 +601,18 @@ export default function ReviewDatasetPage() {
               Rate all 6 standard criteria (1–5). At least 4 criteria must score 3+ to enable approval.
             </p>
 
+            {isPublished && (
+              <div className="mb-5 p-3.5 bg-amber-50 border border-amber-200 rounded-xl text-amber-900 text-xs">
+                <p className="font-bold flex items-center gap-1.5 text-amber-900">
+                  <Info className="w-4 h-4 text-amber-600 shrink-0" />
+                  Initial Peer Review Closed
+                </p>
+                <p className="text-[11px] text-amber-800 mt-1 leading-normal">
+                  This dataset is already published as Release v{dataset.published_release?.version || "1.0.0"}. Initial 6-point rubric evaluation is locked. To review subsequent updates, use the Revision Proposals queue.
+                </p>
+              </div>
+            )}
+
             {/* Questions List */}
             <div className="space-y-5">
               {EVALUATION_QUESTIONS.map((q) => {
@@ -575,14 +645,15 @@ export default function ReviewDatasetPage() {
                           <button
                             key={val}
                             type="button"
+                            disabled={isPublished}
                             onClick={() => handleScoreChange(q.id, val)}
                             className={`py-2 text-center rounded-xl text-xs font-bold transition-all border ${
                               selected
                                 ? val >= 3
-                                  ? "bg-emerald-600 text-white border-emerald-600 shadow-xs"
-                                  : "bg-red-600 text-white border-red-600 shadow-xs"
+                                ? "bg-emerald-600 text-white border-emerald-600 shadow-xs"
+                                : "bg-red-600 text-white border-red-600 shadow-xs"
                                 : "bg-slate-50 text-slate-700 border-slate-200 hover:bg-slate-100"
-                            }`}
+                            } ${isPublished ? "opacity-60 cursor-not-allowed hover:bg-slate-50" : ""}`}
                           >
                             <span className="block text-sm">{val}</span>
                             <span className="block text-[9px] font-normal opacity-90">
@@ -631,6 +702,11 @@ export default function ReviewDatasetPage() {
                       : "Balanced evaluation (3 pass / 3 fail). You may approve, reject, or request changes."}
                   </p>
                 </div>
+              ) : isPublished ? (
+                <div className="text-[11px] text-amber-700 bg-amber-50 p-2.5 rounded-lg border border-amber-200 mt-2 flex items-center gap-1.5">
+                  <Info className="w-3.5 h-3.5 shrink-0 text-amber-600" />
+                  <span>Evaluation locked — this dataset has already completed initial review and is published.</span>
+                </div>
               ) : (
                 <div className="text-[11px] text-amber-700 bg-amber-50 p-2.5 rounded-lg border border-amber-200 mt-2 flex items-center gap-1.5">
                   <Info className="w-3.5 h-3.5 shrink-0 text-amber-600" />
@@ -643,11 +719,13 @@ export default function ReviewDatasetPage() {
             <div className="mt-5 space-y-2.5">
               <button
                 type="button"
-                disabled={!approveAllowed || submitting}
+                disabled={isPublished || !approveAllowed || submitting}
                 onClick={() => submitDecision("approved")}
                 className="w-full inline-flex items-center justify-center gap-2 bg-emerald-600 hover:bg-emerald-700 text-white text-sm font-bold rounded-xl py-3 shadow-xs transition disabled:opacity-40 disabled:cursor-not-allowed"
                 title={
-                  !isComplete
+                  isPublished
+                    ? "Dataset is already published. Initial review is complete."
+                    : !isComplete
                     ? "Complete all 6 questions first"
                     : !approveAllowed
                     ? "Approval requires at least 4 criteria rated ≥ 3"
@@ -661,14 +739,16 @@ export default function ReviewDatasetPage() {
               <div className="grid grid-cols-2 gap-2">
                 <button
                   type="button"
-                  disabled={!rejectAllowed || submitting}
+                  disabled={isPublished || !rejectAllowed || submitting}
                   onClick={() => {
                     setDecisionModal("rejected");
                     setModalReason("");
                   }}
                   className="inline-flex items-center justify-center gap-1.5 bg-red-600 hover:bg-red-700 text-white text-xs font-bold rounded-xl py-2.5 transition disabled:opacity-40 disabled:cursor-not-allowed"
                   title={
-                    !isComplete
+                    isPublished
+                      ? "Dataset is already published."
+                      : !isComplete
                       ? "Complete all 6 questions first"
                       : !rejectAllowed
                       ? "Score passed approval threshold — reject disabled unless failing criteria"
@@ -681,12 +761,13 @@ export default function ReviewDatasetPage() {
 
                 <button
                   type="button"
-                  disabled={submitting}
+                  disabled={isPublished || submitting}
                   onClick={() => {
                     setDecisionModal("changes_requested");
                     setModalReason("");
                   }}
-                  className="inline-flex items-center justify-center gap-1.5 bg-amber-100 hover:bg-amber-200 text-amber-800 text-xs font-bold rounded-xl py-2.5 transition disabled:opacity-40"
+                  className="inline-flex items-center justify-center gap-1.5 bg-amber-100 hover:bg-amber-200 text-amber-800 text-xs font-bold rounded-xl py-2.5 transition disabled:opacity-40 disabled:cursor-not-allowed"
+                  title={isPublished ? "Dataset is already published." : "Request changes from submitter"}
                 >
                   <MessageSquare className="w-3.5 h-3.5" />
                   Request Changes

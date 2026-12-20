@@ -34,6 +34,13 @@ export function useToast() {
   return ctx;
 }
 
+const NOOP_TOAST = { addToast: () => {}, removeToast: () => {} };
+
+// eslint-disable-next-line react-refresh/only-export-components
+export function useOptionalToast() {
+  return useContext(ToastContext) || NOOP_TOAST;
+}
+
 function ToastItem({ toast, onDismiss }) {
   const styles = {
     success: "border-green-200 bg-green-50 text-green-800",

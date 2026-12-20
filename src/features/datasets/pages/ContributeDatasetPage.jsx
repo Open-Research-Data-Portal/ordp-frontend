@@ -101,7 +101,13 @@ export default function ContributeDatasetPage() {
         {step === 4 && (
           <PolicyForm
             initialValues={formData.policy}
-            onSubmit={submitPolicy}
+            onSubmit={(policyData) => {
+              if (policyData.isDraft) {
+                handleFinalSubmit(policyData);
+              } else {
+                submitPolicy(policyData);
+              }
+            }}
             onBack={goToPreviousStep}
             isSubmitting={isSubmitting}
             submitError={submitError}

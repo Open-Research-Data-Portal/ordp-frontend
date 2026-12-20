@@ -263,11 +263,24 @@ export default function useDatasetSubmission(draftId = null) {
     if (!draftId || draftId === "__new__") return;
     datasetsApi.getDatasetDetail(draftId).then((raw) => {
       const metadata = raw?.metadata || {};
+      const rawFiles = Array.isArray(raw?.files) ? raw.files : [];
       setDatasetId(draftId);
       setFormData((prev) => ({
         ...prev,
         details: { ...prev.details, title: raw?.title || "", description: metadata.description || raw?.description || "" },
         metadata: { ...prev.metadata, category_id: metadata.category || metadata.category_id || "", subject_id: metadata.subject || metadata.subject_id || "", keywords: metadata.keywords || [] },
+        upload: {
+          ...prev.upload,
+          access: raw?.visibility || prev.upload?.access || "restricted",
+          files: rawFiles.length > 0 ? rawFiles.map((f) => ({
+            id: f.id,
+            name: f.filename || f.name,
+            fileType: f.file_type,
+            fileSize: f.file_size,
+            status: "complete",
+            file: f,
+          })) : prev.upload?.files || [],
+        },
       }));
       setStep(raw?.status === "draft" ? 1 : 1);
     }).catch(() => {});
@@ -403,14 +416,16 @@ export default function useDatasetSubmission(draftId = null) {
         }
 
         const languageId = details.languageId || details.language_id;
+        const languageName = details.language;
         try {
-          if (languageId) {
+          const isUuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(languageId);
+          if (isUuid) {
             await datasetsApi.setDatasetLanguages(did, {
               language_ids: [languageId],
             });
-          } else if (details.language) {
+          } else if (languageId || languageName) {
             await datasetsApi.setDatasetLanguages(did, {
-              other_languages: [details.language],
+              other_languages: [languageName || languageId || "English"],
             });
           }
         } catch (e) {
@@ -595,7 +610,7 @@ export default function useDatasetSubmission(draftId = null) {
       const details = formData.details || {};
       const metadata = formData.metadata || {};
       const upload = formData.upload || {};
-      const files = (upload.files || []).filter((e) => e.file);
+      const files = (upload.files || []).filter((e) => e.file || e.id || e.name || e.filename);
 
       if (!policyData.isDraft) {
         const missing = [];
@@ -609,6 +624,32 @@ export default function useDatasetSubmission(draftId = null) {
         if (!policyData.termsAccepted) {
           throw new Error("You must accept the Terms & Conditions to submit a dataset.");
         }
+
+        // Ensure language is linked on backend before submit
+        const languageId = details.languageId || details.language_id;
+        const languageName = details.language;
+        if (languageId || languageName) {
+          try {
+            const isUuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(languageId);
+            if (isUuid) {
+              await datasetsApi.setDatasetLanguages(datasetId, { language_ids: [languageId] });
+            } else {
+              await datasetsApi.setDatasetLanguages(datasetId, { other_languages: [languageName || languageId || "English"] });
+            }
+          } catch (langErr) {
+            console.warn("Language attach in submitFinal deferred or already attached:", langErr);
+          }
+        }
+
+        // Ensure visibility is persisted
+        const rawAccess = upload.access || "restricted";
+        const visibility = rawAccess === "institution" ? "private" : rawAccess;
+        try {
+          await datasetsApi.updateDataset(datasetId, { visibility });
+        } catch (visErr) {
+          console.warn("Visibility attach in submitFinal deferred:", visErr);
+        }
+
         await datasetsApi.submitDataset(datasetId, true);
       }
 

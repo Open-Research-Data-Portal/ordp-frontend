@@ -8,20 +8,62 @@ const client = axios.create({
   withCredentials: true,
 });
 
+/** Lets AuthContext wipe the React-side session when silent refresh fails. */
+function notifySessionExpired() {
+  if (typeof window !== "undefined") {
+    window.dispatchEvent(new Event("ordp:session-expired"));
+  }
+}
+
+let inFlightRefresh = null;
+
+/**
+ * Deduped token refresh function.
+ * Ensures only ONE refresh call is ever in flight across the entire application,
+ * preventing token rotation race conditions and invalid "token blacklisted" errors.
+ */
+export async function refreshTokens() {
+  if (inFlightRefresh) {
+    return inFlightRefresh;
+  }
+  const token = getRefreshToken();
+  if (!token) {
+    throw new Error("No refresh token available");
+  }
+
+  inFlightRefresh = (async () => {
+    try {
+      const { data } = await axios.post(`${BASE_URL}/accounts/refresh/`, {
+        refresh: token,
+      });
+      const newAccess = data.access;
+      const newRefresh = data.refresh ?? token;
+      setTokens(newAccess, newRefresh);
+      client.defaults.headers.common.Authorization = `Bearer ${newAccess}`;
+      return { access: newAccess, refresh: newRefresh };
+    } finally {
+      inFlightRefresh = null;
+    }
+  })();
+
+  return inFlightRefresh;
+}
+
 // ── Request interceptor ──────────────────────────────────────────────────────
 // Attach the current in-memory access token to every outgoing request.
-// This means callers never have to manage the Authorization header themselves.
-let requestRefresh = null;
 client.interceptors.request.use(async (config) => {
-  if (!getAccessToken() && getRefreshToken() && !config.url?.includes("/accounts/refresh/")) {
-    requestRefresh ||= axios.post(`${BASE_URL}/accounts/refresh/`, { refresh: getRefreshToken() });
+  if (config.url?.includes("/accounts/refresh/") || config.url?.includes("/accounts/login/")) {
+    return config;
+  }
+
+  if (!getAccessToken() && getRefreshToken()) {
     try {
-      const { data } = await requestRefresh;
-      setTokens(data.access, data.refresh ?? getRefreshToken());
-    } finally {
-      requestRefresh = null;
+      await refreshTokens();
+    } catch {
+      // Refresh failed or in progress; downstream interceptor/guard will handle
     }
   }
+
   const token = getAccessToken();
   if (token) {
     config.headers.Authorization = `Bearer ${token}`;
@@ -30,11 +72,6 @@ client.interceptors.request.use(async (config) => {
 });
 
 // ── Response interceptor — silent token refresh on 401 ──────────────────────
-// When any request returns 401, we try to exchange the stored refresh token
-// for a new access token and then replay the original request exactly once.
-// Requests that arrive while a refresh is already in-flight are queued and
-// replayed after the refresh resolves, so only one refresh call is ever made.
-
 let isRefreshing = false;
 let failedQueue = []; // [{ resolve, reject }]
 
@@ -45,25 +82,13 @@ function processQueue(error, newToken = null) {
   failedQueue = [];
 }
 
-/** Lets AuthContext wipe the React-side session when silent refresh fails. */
-function notifySessionExpired() {
-  if (typeof window !== "undefined") {
-    window.dispatchEvent(new Event("ordp:session-expired"));
-  }
-}
-
 client.interceptors.response.use(
   (response) => response,
   async (error) => {
     const original = error.config;
+    if (!original) return Promise.reject(error);
     original.headers = original.headers || {};
 
-    // Don't retry if:
-    //   • not a 401 response
-    //   • already retried once (_retry flag)
-    //   • the failing request WAS the refresh endpoint (prevents infinite loops)
-    //   • the failing request WAS the login endpoint (a 401 there simply means
-    //     bad credentials — we must not try to refresh an existing session)
     if (
       error.response?.status !== 401 ||
       original._retry ||
@@ -75,14 +100,12 @@ client.interceptors.response.use(
 
     const refreshToken = getRefreshToken();
     if (!refreshToken) {
-      // No refresh token at all — nothing we can do, caller must re-login.
       clearTokens();
       notifySessionExpired();
       return Promise.reject(error);
     }
 
     if (isRefreshing) {
-      // A refresh is already in progress — queue this request to replay later.
       return new Promise((resolve, reject) => {
         failedQueue.push({ resolve, reject });
       }).then((token) => {
@@ -95,25 +118,11 @@ client.interceptors.response.use(
     isRefreshing = true;
 
     try {
-      // Use a raw axios instance (NOT `client`) so this refresh call itself
-      // does not re-trigger this interceptor.
-      const { data } = await axios.post(`${BASE_URL}/accounts/refresh/`, {
-        refresh: refreshToken,
-      });
-
-      const newAccess = data.access;
-      const newRefresh = data.refresh ?? refreshToken; // backend may rotate it
-
-      setTokens(newAccess, newRefresh);
-      // Keep the axios default header in sync for any code that checks it directly.
-      client.defaults.headers.common.Authorization = `Bearer ${newAccess}`;
-
-      processQueue(null, newAccess);
-
-      original.headers.Authorization = `Bearer ${newAccess}`;
+      const { access } = await refreshTokens();
+      processQueue(null, access);
+      original.headers.Authorization = `Bearer ${access}`;
       return client(original);
     } catch (refreshError) {
-      // Refresh itself failed (token revoked / expired) — clear everything.
       processQueue(refreshError, null);
       clearTokens();
       delete client.defaults.headers.common.Authorization;

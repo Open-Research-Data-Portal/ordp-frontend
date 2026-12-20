@@ -22,6 +22,7 @@ import { StatusBadge, EmptyState } from "../../../components/dashboard/dashboard
 import { useToast } from "../../../context/ToastContext.jsx";
 import * as datasetsApi from "../hooks/datasetsApi.js";
 import { fetchAllDatasets } from "../../../api/datasetsHub";
+import ProposalsQueueTab from "../components/ProposalsQueueTab";
 
 function normalizeList(data) {
   if (Array.isArray(data)) return data;
@@ -36,7 +37,8 @@ function formatDate(dateString) {
 }
 
 const TABS = [
-  { id: "datasets", label: "Review Datasets" },
+  { id: "datasets", label: "Initial Submissions" },
+  { id: "proposals", label: "Revision Proposals" },
   { id: "content-updates", label: "Content Updates" },
   { id: "revision-requests", label: "Revision Requests" },
   { id: "access-requests", label: "Access Requests" },
@@ -59,6 +61,7 @@ export default function ReviewerQueuePage() {
 
   // ── State ────────────────────────────────────────────────────────────
   const [datasetQueue, setDatasetQueue] = useState([]);
+  const [proposals, setProposals] = useState([]);
   const [contentUpdates, setContentUpdates] = useState([]);
   const [revisionRequests, setRevisionRequests] = useState([]);
   const [accessRequests, setAccessRequests] = useState([]);
@@ -99,6 +102,7 @@ export default function ReviewerQueuePage() {
           datasetsApi.getAccessRequestsQueue(),   // 3
           datasetsApi.getMyReviews(),            // 4 — /admin-panel/my-reviews/
           datasetsApi.getAdminPendingReviews(),   // 5 fallback
+          datasetsApi.getProposalQueue(),        // 6 — /admin-panel/proposals/queue/
         ]);
         if (!active) return;
 
@@ -151,6 +155,7 @@ export default function ReviewerQueuePage() {
         if (results[2].status === "fulfilled") setRevisionRequests(normalizeList(results[2].value));
         if (results[3].status === "fulfilled") setAccessRequests(normalizeList(results[3].value));
         if (results[4].status === "fulfilled") setMyReviews(myReviewsList);
+        if (results[6].status === "fulfilled") setProposals(normalizeList(results[6].value));
       } catch {
         addToast("Failed to load review queue.", "error");
       } finally {
@@ -163,10 +168,11 @@ export default function ReviewerQueuePage() {
 
   const pendingCounts = useMemo(() => ({
     datasets: datasetQueue.length,
+    proposals: proposals.length,
     contentUpdates: contentUpdates.length,
     revisionRequests: revisionRequests.length,
     accessRequests: accessRequests.length,
-  }), [datasetQueue, contentUpdates, revisionRequests, accessRequests]);
+  }), [datasetQueue, proposals, contentUpdates, revisionRequests, accessRequests]);
 
   function setTab(tabId) {
     setSearchParams({ tab: tabId });
@@ -346,6 +352,11 @@ export default function ReviewerQueuePage() {
                   {pendingCounts.datasets}
                 </span>
               )}
+              {tab.id === "proposals" && pendingCounts.proposals > 0 && (
+                <span className="bg-gold text-white text-[10px] font-bold rounded-full px-2 py-0.5">
+                  {pendingCounts.proposals}
+                </span>
+              )}
               {tab.id === "content-updates" && pendingCounts.contentUpdates > 0 && (
                 <span className="bg-amber-500 text-white text-[10px] font-bold rounded-full px-2 py-0.5">
                   {pendingCounts.contentUpdates}
@@ -379,6 +390,15 @@ export default function ReviewerQueuePage() {
                   onView={(item) => {
                     const id = item.id || item.dataset_id;
                     navigate(`/reviewer/review/${id}`);
+                  }}
+                />
+              )}
+
+              {activeTab === "proposals" && (
+                <ProposalsQueueTab
+                  proposals={proposals}
+                  onRefresh={() => {
+                    datasetsApi.getProposalQueue().then((data) => setProposals(normalizeList(data)));
                   }}
                 />
               )}
@@ -433,6 +453,7 @@ export default function ReviewerQueuePage() {
                   actionId={actionId}
                   onUndoToAccept={handleUndoToAccept}
                   onReturnToQueue={handleReturnToQueue}
+                  onView={handleView}
                 />
               )}
             </>
@@ -674,7 +695,7 @@ function VoteTable({ type, items, emptyTitle, emptyDesc, idKey, titleKey, descKe
 }
 
 // ── My Reviews tab ──────────────────────────────────────────────────────
-function MyReviewsTab({ reviews, onUndoToAccept, onReturnToQueue, actionId }) {
+function MyReviewsTab({ reviews, onUndoToAccept, onReturnToQueue, onView, actionId }) {
   if (reviews.length === 0) {
     return <EmptyState title="No reviews yet" description="Your approved/rejected decisions will appear here." />;
   }
@@ -706,36 +727,48 @@ function MyReviewsTab({ reviews, onUndoToAccept, onReturnToQueue, actionId }) {
                 <td className="px-5 py-3 text-gray-500 max-w-[200px] truncate">{review.reason || review.comment || review.feedback || "—"}</td>
                 <td className="px-5 py-3 text-gray-500">{formatDate(review.decided_at || review.created_at || review.reviewed_at)}</td>
                 <td className="px-5 py-3 text-right">
-                  {isRejected && onUndoToAccept ? (
-                    <div className="inline-flex items-center gap-1.5 justify-end">
-                      {onReturnToQueue && (
+                  <div className="inline-flex items-center gap-2 justify-end">
+                    {onView && (
+                      <button
+                        type="button"
+                        onClick={() => onView(review)}
+                        className="inline-flex items-center gap-1 text-xs font-semibold text-navy bg-white hover:bg-slate-100 border border-slate-200 rounded-lg px-2.5 py-1.5 transition shadow-2xs"
+                        title="View dataset review page"
+                      >
+                        <Eye className="w-3.5 h-3.5" /> View
+                      </button>
+                    )}
+                    {isRejected && onUndoToAccept ? (
+                      <>
+                        {onReturnToQueue && (
+                          <button
+                            type="button"
+                            disabled={busy}
+                            onClick={() => onReturnToQueue(review)}
+                            className="inline-flex items-center gap-1 text-xs font-semibold text-slate-700 bg-white hover:bg-slate-50 border border-slate-200 rounded-lg px-2.5 py-1.5 disabled:opacity-50 transition shadow-2xs"
+                            title="Return dataset to pending review queue"
+                          >
+                            <RotateCcw className="w-3.5 h-3.5" />
+                            To Queue
+                          </button>
+                        )}
                         <button
                           type="button"
                           disabled={busy}
-                          onClick={() => onReturnToQueue(review)}
-                          className="inline-flex items-center gap-1 text-xs font-semibold text-slate-700 bg-white hover:bg-slate-50 border border-slate-200 rounded-lg px-2.5 py-1.5 disabled:opacity-50 transition shadow-2xs"
-                          title="Return dataset to pending review queue"
+                          onClick={() => onUndoToAccept(review)}
+                          className="inline-flex items-center gap-1 text-xs font-semibold text-emerald-700 bg-emerald-50 hover:bg-emerald-100 border border-emerald-300 rounded-lg px-2.5 py-1.5 disabled:opacity-50 transition shadow-2xs"
+                          title="Undo accidental rejection and approve this dataset"
                         >
-                          <RotateCcw className="w-3.5 h-3.5" />
-                          To Queue
+                          {busy ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <CheckCircle2 className="w-3.5 h-3.5" />}
+                          Undo / Accept
                         </button>
-                      )}
-                      <button
-                        type="button"
-                        disabled={busy}
-                        onClick={() => onUndoToAccept(review)}
-                        className="inline-flex items-center gap-1 text-xs font-semibold text-emerald-700 bg-emerald-50 hover:bg-emerald-100 border border-emerald-300 rounded-lg px-2.5 py-1.5 disabled:opacity-50 transition shadow-2xs"
-                        title="Undo accidental rejection and approve this dataset"
-                      >
-                        {busy ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <CheckCircle2 className="w-3.5 h-3.5" />}
-                        Undo / Accept
-                      </button>
-                    </div>
-                  ) : (
-                    <span className="inline-flex items-center gap-1 text-xs text-emerald-600 font-medium">
-                      <CheckCircle2 className="w-3.5 h-3.5" /> Approved
-                    </span>
-                  )}
+                      </>
+                    ) : (
+                      <span className="inline-flex items-center gap-1 text-xs text-emerald-600 font-medium">
+                        <CheckCircle2 className="w-3.5 h-3.5" /> Approved
+                      </span>
+                    )}
+                  </div>
                 </td>
               </tr>
             );

@@ -13,11 +13,22 @@ import {
   HardDrive,
   Archive,
   Loader2,
+  GitBranch,
+  History,
+  RotateCcw,
+  Sparkles,
+  Copy,
+  ExternalLink,
 } from "lucide-react";
+import ProposeRevisionModal from "../components/ProposeRevisionModal";
+import ChangeVisibilityModal from "../components/ChangeVisibilityModal";
+import VersionHistoryDrawer from "../components/VersionHistoryDrawer";
+import PidDoiCard from "../components/PidDoiCard";
+import CitationCard from "../components/CitationCard";
 import TopBar from "../../../layouts/TopBar";
 import { useAuth } from "../../../context/useAuth";
 import { useToast } from "../../../context/ToastContext";
-import { getDashboardPath } from "../../../utils/userRoles";
+import { getDashboardPath, isAdmin } from "../../../utils/userRoles";
 import * as datasetsApi from "../hooks/datasetsApi";
 import { getDownloadUrl, shareDatasetWith } from "../../../api/sharing";
 import TabularPreview from "../../../components/ui/TabularPreview";
@@ -142,6 +153,9 @@ function normalizeDataset(raw) {
   const meta = raw.metadata || {};
   const files = Array.isArray(raw.files) ? raw.files.map(normalizeFile) : [];
 
+  const rawContributors = Array.isArray(raw.contributors) ? raw.contributors : [];
+  const metaCreators = Array.isArray(meta.creators) ? meta.creators : [];
+
   return {
     id: raw.id,
     title: raw.title || "Untitled Dataset",
@@ -154,25 +168,58 @@ function normalizeDataset(raw) {
     thumbnail_url: getDatasetImage(raw),
 
     description: meta.description ?? raw.description ?? "",
-    keywords: Array.isArray(meta.keywords) ? meta.keywords : (Array.isArray(raw.keywords) ? raw.keywords : []),
+    keywords: Array.isArray(meta.keywords) && meta.keywords.length > 0
+      ? meta.keywords
+      : Array.isArray(raw.keywords) && raw.keywords.length > 0
+      ? raw.keywords
+      : Array.isArray(raw.tags)
+      ? raw.tags
+      : [],
+
+    category: meta.category_name ?? raw.category ?? null,
+    category_id: meta.category ?? null,
+    languages: Array.isArray(meta.languages) ? meta.languages : (Array.isArray(raw.languages) ? raw.languages : []),
 
     subject_name: meta.subject_name ?? raw.subject_name ?? "",
     associated_tasks: meta.associated_tasks ?? raw.associated_tasks ?? "",
     feature_type: meta.feature_type ?? raw.feature_type ?? "",
     characteristics: Array.isArray(meta.characteristics) ? meta.characteristics : (Array.isArray(raw.characteristics) ? raw.characteristics : []),
+    has_header: meta.has_header ?? raw.has_header ?? null,
     has_missing_values: meta.has_missing_values ?? raw.has_missing_values ?? null,
+    instances_represent: meta.instances_represent ?? raw.instances_represent ?? "",
+    collection_method: meta.collection_method ?? raw.collection_method ?? "",
+    recommended_data_splits: meta.recommended_data_splits ?? raw.recommended_data_splits ?? "",
+    sensitive_data_disclosure: meta.sensitive_data_disclosure ?? raw.sensitive_data_disclosure ?? "",
+    data_preprocessing: meta.data_preprocessing ?? raw.data_preprocessing ?? "",
 
-    creators: meta.creators ?? raw.creators ?? [],
+    creators: metaCreators.length > 0 ? metaCreators : rawContributors,
+    contributors: rawContributors,
 
-    collaborators_note: meta.collaborators_note ?? raw.collaborators_note ?? "",
-    coverage: meta.coverage ?? raw.coverage ?? "",
-    doi: meta.doi ?? raw.doi ?? null,
-    related_publication: meta.related_publication ?? raw.related_publication ?? "",
+    collaborators_note: meta.collaborators_text ?? meta.collaborators_note ?? raw.collaborators_note ?? "",
+    collaborators_text: meta.collaborators_text ?? meta.collaborators_note ?? raw.collaborators_note ?? "",
+    coverage: meta.geographic_coverage ?? meta.coverage ?? raw.coverage ?? "",
+    geographic_coverage: meta.geographic_coverage ?? meta.coverage ?? raw.coverage ?? "",
+    temporal_coverage: meta.temporal_coverage ?? raw.temporal_coverage ?? "",
+    sponsor_or_grant: meta.sponsor_or_grant ?? raw.sponsor_or_grant ?? "",
+    doi_citation: meta.doi_citation ?? raw.doi_citation ?? "",
+
+    doi: raw.doi || null,
+    doi_status: raw.doi_status || (raw.doi ? "registered" : "not_configured"),
+    doi_url: raw.doi_url || null,
+    ordp_concept_pid: raw.ordp_concept_pid ?? null,
+    published_release_id: raw.published_release_id ?? raw.published_release?.id ?? null,
+    published_release: raw.published_release ?? null,
+    version: raw.version || "1.0.0",
+    related_publication: meta.related_resources ?? meta.related_publication ?? raw.related_publication ?? "",
+    related_resources: meta.related_resources ?? meta.related_publication ?? raw.related_publication ?? "",
     citation_notes: meta.citation_notes ?? raw.citation_notes ?? "",
 
     files,
     is_archived: raw.is_archived ?? false,
     archived_at: raw.archived_at ?? null,
+    has_active_proposal: Boolean(raw.has_active_proposal),
+    raw,
+    metadata: meta,
   };
 }
 
@@ -185,46 +232,32 @@ function normalizeDataset(raw) {
 // ---------------------------------------------------------------------
 function buildPatch(section, draft) {
   switch (section) {
-    case "header":
-      return {
-        title: draft.title,
-        metadata: { description: draft.description },
-      };
+    case "header": {
+      const patch = {};
+      if (draft.title !== undefined) patch.title = draft.title;
+      if (draft.description !== undefined) patch.description = draft.description;
+      return patch;
+    }
     case "keywords":
-      return { metadata: { keywords: draft.keywords } };
-    case "core":
-      return {
-        metadata: {
-          subject_name: draft.subject_name,
-          associated_tasks: draft.associated_tasks,
-          feature_type: draft.feature_type,
-          characteristics: draft.characteristics
-            ? draft.characteristics
-                .split(",")
-                .map((s) => s.trim())
-                .filter(Boolean)
-            : [],
-          has_missing_values: !!draft.has_missing_values,
-        },
-        // item_count / column_count live on the file record, not metadata —
-        // FIXME: confirm the right endpoint for editing per-file stats;
-        // sending them here as a best-effort top-level patch for now.
-        item_count: draft.item_count === "" ? null : Number(draft.item_count),
-        column_count: draft.column_count === "" ? null : Number(draft.column_count),
-      };
+      return { keywords: Array.isArray(draft.keywords) ? draft.keywords : [] };
+    case "core": {
+      const patch = {};
+      if (draft.has_missing_values !== undefined) patch.has_missing_values = !!draft.has_missing_values;
+      if (draft.has_header !== undefined) patch.has_header = !!draft.has_header;
+      return patch;
+    }
     case "creators":
-      return { metadata: { creators: draft.creators } };
+      return {};
     case "collaborators":
-      return { metadata: { collaborators_note: draft.collaborators_note } };
+      return { collaborators_text: draft.collaborators_note ?? "" };
     case "coverage":
-      return { metadata: { coverage: draft.coverage } };
-    case "doi":
-      return {
-        metadata: {
-          related_publication: draft.related_publication,
-          citation_notes: draft.citation_notes,
-        },
-      };
+      return { geographic_coverage: draft.coverage ?? "" };
+    case "doi": {
+      const patch = {};
+      if (draft.related_publication !== undefined) patch.related_resources = draft.related_publication;
+      if (draft.citation_notes !== undefined) patch.citation_notes = draft.citation_notes;
+      return patch;
+    }
     default:
       return draft;
   }
@@ -246,7 +279,7 @@ function EditTrigger({ onClick, label }) {
   );
 }
 
-function EditActions({ onSave, onCancel, saving }) {
+function EditActions({ onSave, onCancel, saving, isPublished = false }) {
   return (
     <div className="flex items-center gap-2 mt-3">
       <button
@@ -256,7 +289,7 @@ function EditActions({ onSave, onCancel, saving }) {
         className="flex items-center gap-1.5 bg-slate-900 hover:bg-slate-800 text-white rounded-md px-4 py-2 text-xs font-semibold transition-colors disabled:opacity-60"
       >
         <Check className="w-3.5 h-3.5" />
-        {saving ? "Saving…" : "Save"}
+        {saving ? "Saving…" : isPublished ? "Propose Revision" : "Save"}
       </button>
       <button
         type="button"
@@ -284,10 +317,16 @@ function VisibilityBadge({ visibility }) {
     public: "bg-emerald-50 text-emerald-700 border-emerald-200",
     institutional: "bg-blue-50 text-blue-700 border-blue-200",
     restricted: "bg-amber-50 text-amber-700 border-amber-200",
+    private: "bg-rose-50 text-rose-700 border-rose-200",
   };
-  const labels = { public: "Public", institutional: "Institutional", restricted: "Restricted" };
+  const labels = {
+    public: "Public",
+    institutional: "Institutional",
+    restricted: "Restricted",
+    private: "Private",
+  };
   const style = styles[visibility] || "bg-gray-50 text-gray-600 border-gray-200";
-  const label = labels[visibility] || "Unknown";
+  const label = labels[visibility] || visibility || "Unknown";
   return (
     <span className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-xs font-semibold ${style}`}>
       <span className="h-1.5 w-1.5 rounded-full bg-current" />
@@ -454,30 +493,86 @@ export default function DatasetDetailPage() {
   const [submittingUnarchive, setSubmittingUnarchive] = useState(false);
   const [isUnarchivingRequested, setIsUnarchivingRequested] = useState(false);
 
+  // V2 Proposals & Releases
+  const [proposals, setProposals] = useState([]);
+  const [releases, setReleases] = useState([]);
+  const [showRevisionModal, setShowRevisionModal] = useState(false);
+  const [editingProposal, setEditingProposal] = useState(null); // for pre-filling edit modal
+  const [pendingProposalMetadata, setPendingProposalMetadata] = useState({});
+  const [showHistoryDrawer, setShowHistoryDrawer] = useState(false);
+  const [showVisibilityModal, setShowVisibilityModal] = useState(false);
+  const [rebasingId, setRebasingId] = useState(null);
+  const [copiedDoi, setCopiedDoi] = useState(false);
+  const [copiedCitation, setCopiedCitation] = useState(false);
+
+  // 3rd-party revision permission request
+  const [showRevPermModal, setShowRevPermModal] = useState(false);
+  const [revPermReason, setRevPermReason] = useState("");
+  const [revPermSubmitting, setRevPermSubmitting] = useState(false);
+
+  const loadData = async (isMountedRef) => {
+    setLoading(true);
+    setError(null);
+    try {
+      const [raw, proposalsData, releasesData] = await Promise.all([
+        datasetsApi.getDatasetDetail(id),
+        datasetsApi.getDatasetProposals(id).catch(() => []),
+        datasetsApi.getDatasetReleases(id).catch(() => []),
+      ]);
+      if (isMountedRef?.current !== false) {
+        setDataset(normalizeDataset(raw));
+        setProposals(Array.isArray(proposalsData) ? proposalsData : proposalsData?.results || []);
+        setReleases(Array.isArray(releasesData) ? releasesData : releasesData?.results || []);
+      }
+    } catch (err) {
+      console.error("Dataset detail load error:", err);
+      if (isMountedRef?.current !== false) {
+        setError(err.response?.data?.detail || err.message || "Failed to load this dataset.");
+      }
+    } finally {
+      if (isMountedRef?.current !== false) setLoading(false);
+    }
+  };
 
   useEffect(() => {
-    let isMounted = true;
-    const load = async () => {
-      setLoading(true);
-      setError(null);
-      try {
-        const raw = await datasetsApi.getDatasetDetail(id);
-        if (isMounted) setDataset(normalizeDataset(raw));
-      } catch (err) {
-        console.error("Dataset detail load error:", err);
-        if (isMounted) setError(err.response?.data?.detail || err.message || "Failed to load this dataset.");
-      } finally {
-        if (isMounted) setLoading(false);
-      }
-    };
-    load();
+    const isMountedRef = { current: true };
+    loadData(isMountedRef);
     return () => {
-      isMounted = false;
+      isMountedRef.current = false;
     };
   }, [id]);
 
-  const isOwner = dataset?.is_owner || String(dataset?.owner) === String(user?.id);
+  const handleRebase = async (proposalId) => {
+    setRebasingId(proposalId);
+    try {
+      await datasetsApi.rebaseStaleProposal(proposalId);
+      addToast("Proposal rebased onto the latest published release!", "success");
+      await loadData();
+    } catch (err) {
+      addToast(err?.response?.data?.detail || "Failed to rebase proposal.", "error");
+    } finally {
+      setRebasingId(null);
+    }
+  };
+
+  const isOwner = Boolean(
+    dataset?.is_owner ||
+    (dataset?.owner && user && String(dataset.owner?.id || dataset.owner) === String(user.id || user.user_id || user.pk))
+  );
+
+  const isCoAuthorEditor = Boolean(
+    !isOwner &&
+    Array.isArray(dataset?.contributors) &&
+    dataset.contributors.some((c) => {
+      const cUserId = c.user?.id || c.user_id || c.user;
+      const myId = user?.id || user?.user_id || user?.pk;
+      return String(cUserId) === String(myId) && c.contributor_type === "co_author" && c.permission === "edit";
+    })
+  );
+
+  const canManageVisibility = isOwner || isCoAuthorEditor || isAdmin(user);
   const isApproved = dataset?.status === "approved" || dataset?.status === "published";
+  const isPublished = Boolean(dataset?.published_release_id || dataset?.status === "published");
   const files = dataset?.files || [];
 
   async function handleArchiveSubmit(e) {
@@ -543,6 +638,22 @@ export default function DatasetDetailPage() {
   }
 
   async function saveSection(section, sectionDraft) {
+    const mergedChanges = { ...draft, ...sectionDraft };
+
+    if (isPublished) {
+      addToast(
+        "Published datasets require a revision proposal for metadata changes. Opening revision proposal...",
+        "info"
+      );
+      setPendingProposalMetadata(mergedChanges);
+      const existing = proposals.find((p) =>
+        ["draft", "changes_requested"].includes(p.status)
+      );
+      setEditingProposal(existing || null);
+      setShowRevisionModal(true);
+      return;
+    }
+
     setSaving(true);
     setSaveError(null);
     try {
@@ -560,10 +671,24 @@ export default function DatasetDetailPage() {
         // draft values the user just edited.
         return { ...prev, ...sectionDraft };
       });
+      addToast("Changes saved successfully!", "success");
       setEditingSection(null);
       setDraft({});
     } catch (err) {
-      setSaveError(err.response?.data?.detail || "Failed to save changes.");
+      if (err.response?.status === 409 && err.response?.data?.proposal_required_fields) {
+        addToast(
+          "Published datasets require a new version proposal for this change. Opening revision proposal...",
+          "warning"
+        );
+        setPendingProposalMetadata(mergedChanges);
+        const existing = proposals.find((p) =>
+          ["draft", "changes_requested"].includes(p.status)
+        );
+        setEditingProposal(existing || null);
+        setShowRevisionModal(true);
+      } else {
+        setSaveError(err.response?.data?.detail || "Failed to save changes.");
+      }
     } finally {
       setSaving(false);
     }
@@ -702,6 +827,7 @@ export default function DatasetDetailPage() {
                       />
                       {saveError && <p className="text-red-500 text-xs mt-2">{saveError}</p>}
                       <EditActions
+                        isPublished={isPublished}
                         saving={saving}
                         onCancel={cancelEditing}
                         onSave={() =>
@@ -716,8 +842,45 @@ export default function DatasetDetailPage() {
                           <h1 className="text-3xl sm:text-4xl font-serif font-bold text-slate-900 leading-tight">
                             {dataset.title}
                           </h1>
-                          <VisibilityBadge visibility={dataset.visibility} />
+                          <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-xs font-bold bg-amber-50 text-amber-800 border border-amber-200">
+                            v{dataset.version}
+                          </span>
+                          <div className="inline-flex items-center gap-1.5">
+                            <VisibilityBadge visibility={dataset.visibility} />
+                            {canManageVisibility && (
+                              <button
+                                type="button"
+                                onClick={() => setShowVisibilityModal(true)}
+                                className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-semibold text-slate-700 bg-slate-100 hover:bg-slate-200 border border-slate-300 transition"
+                                title="Change dataset visibility"
+                              >
+                                <Pencil size={11} />
+                                <span>Change</span>
+                              </button>
+                            )}
+                          </div>
                           <StatusBadge status={dataset.status} />
+
+                          {(dataset.doi || dataset.ordp_concept_pid) && (
+                            <div className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-xs font-mono bg-slate-50 border border-slate-200 text-slate-500 font-normal">
+                              <span className="text-[10px] uppercase font-medium text-slate-400">
+                                {dataset.doi?.startsWith("10.") ? "DOI" : "PID"}
+                              </span>
+                              <span className="text-slate-500 font-normal">{dataset.doi || dataset.ordp_concept_pid}</span>
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  navigator.clipboard.writeText(dataset.doi || dataset.ordp_concept_pid);
+                                  setCopiedDoi(true);
+                                  setTimeout(() => setCopiedDoi(false), 2000);
+                                }}
+                                className="ml-0.5 text-slate-400 hover:text-slate-700 transition"
+                                title="Copy Identifier"
+                              >
+                                {copiedDoi ? <Check size={12} className="text-emerald-600" /> : <Copy size={12} />}
+                              </button>
+                            </div>
+                          )}
                         </div>
                         <div className="flex items-center gap-2 mb-3">
                           <div className="h-7 w-7 rounded-full bg-slate-200 flex items-center justify-center text-xs font-bold text-slate-700">
@@ -810,6 +973,7 @@ export default function DatasetDetailPage() {
                       </div>
                       {saveError && <p className="text-red-500 text-xs mt-2">{saveError}</p>}
                       <EditActions
+                        isPublished={isPublished}
                         saving={saving}
                         onCancel={cancelEditing}
                         onSave={() => saveSection("keywords", { keywords: draft.keywords })}
@@ -851,6 +1015,69 @@ export default function DatasetDetailPage() {
                       <Download size={16} />
                       {downloading ? "Preparing…" : "Download Dataset"}
                     </button>
+                    {isApproved && !isOwner && (
+                      <div className="flex items-center gap-2 flex-wrap">
+                        <button
+                          type="button"
+                          onClick={() => {
+                            const existing = proposals.find((p) =>
+                              ["draft", "changes_requested"].includes(p.status)
+                            );
+                            if (existing) {
+                              navigate(`/datasets/${id}/proposals/${existing.id}/edit`);
+                            } else {
+                              navigate(`/datasets/${id}/proposals/new`);
+                            }
+                          }}
+                          className="inline-flex items-center justify-center gap-2 rounded-xl bg-gold hover:bg-gold-dark text-white px-5 py-2.5 text-sm font-semibold transition shadow-xs"
+                        >
+                          <GitBranch size={16} />
+                          <span>Propose Revision</span>
+                        </button>
+                        {dataset.has_active_proposal && (
+                          <span
+                            className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-medium bg-amber-50 text-amber-800 border border-amber-200"
+                            title="Another revision proposal for this dataset is currently awaiting review by the committee."
+                          >
+                            <span className="w-2 h-2 rounded-full bg-amber-500 animate-pulse" />
+                            <span>Active Review in Progress</span>
+                          </span>
+                        )}
+                      </div>
+                    )}
+                    {isOwner && (
+                      <button
+                        type="button"
+                        onClick={async () => {
+                          if (editMode) {
+                            if (editingSection && Object.keys(draft).length > 0) {
+                              await saveSection(editingSection, draft);
+                            } else {
+                              cancelEditing();
+                            }
+                            setEditMode(false);
+                          } else {
+                            setEditMode(true);
+                          }
+                        }}
+                        className={`inline-flex items-center justify-center gap-2 rounded-xl px-5 py-2.5 text-sm font-semibold transition shadow-xs ${
+                          editMode
+                            ? "bg-slate-900 text-white hover:bg-slate-800"
+                            : "bg-amber-100 text-amber-900 hover:bg-amber-200 border border-amber-300"
+                        }`}
+                      >
+                        <Pencil size={15} />
+                        <span>{editMode ? "Done Editing" : "Edit Dataset"}</span>
+                      </button>
+                    )}
+                    <button
+                      type="button"
+                      onClick={() => setShowHistoryDrawer(true)}
+                      className="inline-flex items-center justify-center gap-2 rounded-xl border border-gray-200 px-5 py-2.5 text-sm font-semibold text-slate-900 hover:border-gray-300 transition"
+                    >
+                      <History size={16} />
+                      <span>Releases ({releases.length})</span>
+                    </button>
                     <button
                       type="button"
                       onClick={handleShare}
@@ -879,22 +1106,64 @@ export default function DatasetDetailPage() {
                     )}
                   </div>
                 ) : (
-                  <p className="text-xs text-gray-500">
-                    Download, sharing, and archiving will be available once this dataset is approved.
-                  </p>
+                  <div className="space-y-4">
+                    {isOwner && dataset?.status === "draft" && (
+                      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 p-4 bg-amber-50 border border-amber-200 rounded-2xl">
+                        <div>
+                          <p className="text-xs font-bold text-amber-900">Draft Dataset</p>
+                          <p className="text-xs text-amber-800 mt-0.5">
+                            This dataset is saved as a draft and has not been submitted for committee review yet.
+                          </p>
+                        </div>
+                        <div className="flex items-center gap-2 shrink-0">
+                          <Link
+                            to={`/datasets/contribute?draft=${id}`}
+                            className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-white border border-amber-300 text-amber-900 text-xs font-semibold hover:bg-amber-100 transition shadow-2xs"
+                          >
+                            <Pencil size={13} />
+                            <span>Continue Editing / Upload</span>
+                          </Link>
+                          <button
+                            type="button"
+                            onClick={async () => {
+                              try {
+                                await datasetsApi.submitDataset(id, true);
+                                addToast("Dataset submitted for review successfully!", "success");
+                                await loadData();
+                              } catch (err) {
+                                addToast(
+                                  err?.response?.data?.detail || "Failed to submit dataset. Please make sure files, category, and language are attached.",
+                                  "error"
+                                );
+                              }
+                            }}
+                            className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-navy hover:bg-navy-light text-white text-xs font-semibold transition shadow-2xs"
+                          >
+                            <Send size={13} />
+                            <span>Submit for Review</span>
+                          </button>
+                        </div>
+                      </div>
+                    )}
+                    <p className="text-xs text-gray-500">
+                      Download, sharing, and archiving will be available once this dataset is approved.
+                    </p>
+                  </div>
                 )}
                 {downloadError && <p className="mt-2 text-xs text-red-500">{downloadError}</p>}
-
-                {isOwner && (
+                {isOwner && editMode && (
+                  <div className="mt-3 p-3 rounded-xl bg-amber-50 border border-amber-200 text-xs text-amber-800">
+                    <span className="font-bold">ℹ️ Edit mode active:</span> Click the pencil icon next to title, description, keywords, or details below to modify fields. {isPublished ? 'Clicking "Propose Revision" will initiate a revision proposal with your changes.' : 'Click "Save" to save draft changes.'}
+                  </div>
+                )}
+                {!isOwner && isApproved && (
                   <button
                     type="button"
-                    onClick={() => {
-                      if (editMode) cancelEditing();
-                      setEditMode((v) => !v);
-                    }}
-                    className="mt-3 text-xs font-semibold text-amber-700 hover:text-amber-900 transition-colors"
+                    onClick={() => setShowRevPermModal(true)}
+                    className="mt-3 text-xs font-semibold text-blue-700 hover:text-blue-900 transition-colors flex items-center gap-1.5"
                   >
-                    {editMode ? "Done editing" : "Edit dataset"}
+                    <GitBranch size={13} />
+                    Request permission to propose a revision
                   </button>
                 )}
               </div>
@@ -917,6 +1186,126 @@ export default function DatasetDetailPage() {
             </div>
           </div>
         </div>
+
+        {/* Active Proposals Banners */}
+        {dataset.has_active_proposal && !isOwner && !proposals.some((p) => p.status === "pending_review") && (
+          <div className="mt-4 p-4 rounded-2xl border border-blue-200 bg-blue-50/70 text-blue-900 flex items-center justify-between gap-3">
+            <div className="flex items-center gap-3">
+              <GitBranch size={18} className="text-blue-700 shrink-0" />
+              <div>
+                <span className="font-bold text-xs uppercase tracking-wider">Committee Review in Progress</span>
+                <p className="text-xs text-blue-800 mt-0.5">
+                  A revision proposal is currently awaiting decision by the review committee. You can still prepare and save a private draft revision; submissions will open once review concludes.
+                </p>
+              </div>
+            </div>
+          </div>
+        )}
+        {proposals
+          .filter((p) => ["draft", "pending_review", "changes_requested", "stale"].includes(p.status))
+          .map((prop) => (
+            <div
+              key={prop.id}
+              className={`mt-4 p-5 rounded-2xl border flex flex-col sm:flex-row sm:items-center justify-between gap-4 ${
+                prop.status === "stale"
+                  ? "bg-amber-50/70 border-amber-200 text-amber-900"
+                  : prop.status === "changes_requested"
+                  ? "bg-rose-50/70 border-rose-200 text-rose-900"
+                  : prop.status === "pending_review"
+                  ? "bg-blue-50/70 border-blue-200 text-blue-900"
+                  : "bg-gray-50 border-gray-200 text-gray-800"
+              }`}
+            >
+              <div className="flex items-start gap-3">
+                <div className="mt-0.5">
+                  <GitBranch size={18} />
+                </div>
+                <div>
+                  <div className="flex items-center gap-2">
+                    <span className="font-bold text-xs uppercase tracking-wider">
+                      Proposal: {prop.declared_change_type || "revision"}
+                    </span>
+                    <span className="text-[10px] font-bold px-2 py-0.5 rounded-full uppercase bg-white/70">
+                      {prop.status.replace("_", " ")}
+                    </span>
+                  </div>
+                  <p className="text-xs mt-1 font-medium">{prop.change_summary || "Revision proposal in progress."}</p>
+                  {prop.status === "stale" && (
+                    <p className="text-[11px] mt-0.5 opacity-80">
+                      A newer release was published since this proposal was drafted. Rebase to update against the current release.
+                    </p>
+                  )}
+                  {prop.status === "changes_requested" && (
+                    <p className="text-[11px] mt-0.5 opacity-80">
+                      Reviewers requested revisions before this proposal can be approved.
+                    </p>
+                  )}
+                </div>
+              </div>
+
+              <div className="flex items-center gap-2 shrink-0 flex-wrap">
+                {prop.status === "stale" && (
+                  <button
+                    type="button"
+                    disabled={rebasingId === prop.id}
+                    onClick={() => handleRebase(prop.id)}
+                    className="flex items-center gap-1.5 px-4 py-2 rounded-xl bg-amber-800 hover:bg-amber-900 text-white text-xs font-semibold transition disabled:opacity-50"
+                  >
+                    {rebasingId === prop.id ? <Loader2 size={13} className="animate-spin" /> : <RotateCcw size={13} />}
+                    <span>Rebase Proposal</span>
+                  </button>
+                )}
+                {prop.status === "changes_requested" && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setEditingProposal(prop);
+                      setShowRevisionModal(true);
+                    }}
+                    className="flex items-center gap-1.5 px-4 py-2 rounded-xl bg-rose-700 hover:bg-rose-800 text-white text-xs font-semibold transition"
+                  >
+                    <Sparkles size={13} />
+                    <span>Edit & Resubmit</span>
+                  </button>
+                )}
+                {prop.status === "draft" && (
+                  <>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setEditingProposal(prop);
+                        setShowRevisionModal(true);
+                      }}
+                      className="px-4 py-2 rounded-xl border border-gray-200 bg-white text-xs font-semibold text-gray-700 hover:bg-gray-100 transition"
+                    >
+                      Edit Draft
+                    </button>
+                    <button
+                      type="button"
+                      onClick={async () => {
+                        try {
+                          await datasetsApi.submitDatasetProposal(prop.id);
+                          addToast("Proposal submitted for review!", "success");
+                          loadData();
+                        } catch (err) {
+                          addToast(err?.response?.data?.detail || "Failed to submit proposal", "error");
+                        }
+                      }}
+                      className="px-4 py-2 rounded-xl bg-navy hover:bg-navy-light text-white text-xs font-semibold transition"
+                    >
+                      Submit for Review
+                    </button>
+                  </>
+                )}
+                <Link
+                  to={`/datasets/${id}/proposals/${prop.id}`}
+                  className="px-3.5 py-2 rounded-xl bg-slate-900 text-white text-xs font-semibold hover:bg-slate-800 transition shadow-2xs"
+                >
+                  View Details & Diff
+                </Link>
+              </div>
+            </div>
+          ))}
 
         {/* Files + Dataset Details */}
         <div className="mt-6 grid grid-cols-1 gap-6 lg:grid-cols-[1fr_260px]">
@@ -1078,7 +1467,7 @@ export default function DatasetDetailPage() {
                   Has Missing Values
                 </label>
                 {saveError && <p className="text-red-500 text-xs">{saveError}</p>}
-                <EditActions saving={saving} onCancel={cancelEditing} onSave={() => saveSection("core", draft)} />
+                <EditActions isPublished={isPublished} saving={saving} onCancel={cancelEditing} onSave={() => saveSection("core", draft)} />
               </div>
             ) : (
               <div className="space-y-2.5 text-xs text-gray-600">
@@ -1221,6 +1610,7 @@ export default function DatasetDetailPage() {
                       </button>
                       {saveError && <p className="text-red-500 text-xs">{saveError}</p>}
                       <EditActions
+                        isPublished={isPublished}
                         saving={saving}
                         onCancel={cancelEditing}
                         onSave={() => saveSection("creators", { creators: draft.creators })}
@@ -1289,6 +1679,7 @@ export default function DatasetDetailPage() {
                       />
                       {saveError && <p className="text-red-500 text-xs mt-2">{saveError}</p>}
                       <EditActions
+                        isPublished={isPublished}
                         saving={saving}
                         onCancel={cancelEditing}
                         onSave={() => saveSection("collaborators", { collaborators_note: draft.collaborators_note })}
@@ -1343,6 +1734,7 @@ export default function DatasetDetailPage() {
                       />
                       {saveError && <p className="text-red-500 text-xs mt-2">{saveError}</p>}
                       <EditActions
+                        isPublished={isPublished}
                         saving={saving}
                         onCancel={cancelEditing}
                         onSave={() => saveSection("coverage", { coverage: draft.coverage })}
@@ -1400,6 +1792,7 @@ export default function DatasetDetailPage() {
                       />
                       {saveError && <p className="text-red-500 text-xs mt-2">{saveError}</p>}
                       <EditActions
+                        isPublished={isPublished}
                         saving={saving}
                         onCancel={cancelEditing}
                         onSave={() =>
@@ -1411,34 +1804,40 @@ export default function DatasetDetailPage() {
                       />
                     </div>
                   ) : (
-                    <div className="flex items-start justify-between gap-3">
-                      <div className="flex-1 text-sm text-gray-500">
-                        <p>DOI: {dataset.doi || "Pending — assigned upon publication approval."}</p>
-                        {dataset.related_publication && (
-                          <p className="mt-1">
-                            Related publication:{" "}
-                            <a
-                              href={dataset.related_publication}
-                              target="_blank"
-                              rel="noreferrer"
-                              className="text-[#2C5AAE] hover:underline"
-                            >
-                              {dataset.related_publication}
-                            </a>
-                          </p>
-                        )}
-                        {dataset.citation_notes && <p className="mt-1">{dataset.citation_notes}</p>}
-                      </div>
+                    <div className="space-y-4">
+                      {/* Integrated PID/DOI Card & Citation Card */}
+                      <PidDoiCard dataset={dataset} release={dataset.published_release} />
+                      <CitationCard dataset={dataset} release={dataset.published_release} />
+
+                      {dataset.related_publication && (
+                        <div className="text-sm text-gray-600">
+                          <span className="font-semibold text-slate-700">Related Publication: </span>
+                          <a
+                            href={dataset.related_publication}
+                            target="_blank"
+                            rel="noreferrer"
+                            className="text-[#2C5AAE] hover:underline"
+                          >
+                            {dataset.related_publication}
+                          </a>
+                        </div>
+                      )}
+                      {dataset.citation_notes && (
+                        <p className="text-xs text-gray-500 italic">{dataset.citation_notes}</p>
+                      )}
+
                       {isOwner && editMode && (
-                        <EditTrigger
-                          label="Edit citation details"
-                          onClick={() =>
-                            startEditing("doi", {
-                              related_publication: dataset.related_publication || "",
-                              citation_notes: dataset.citation_notes || "",
-                            })
-                          }
-                        />
+                        <div className="pt-2">
+                          <EditTrigger
+                            label="Edit citation details"
+                            onClick={() =>
+                              startEditing("doi", {
+                                related_publication: dataset.related_publication || "",
+                                citation_notes: dataset.citation_notes || "",
+                              })
+                            }
+                          />
+                        </div>
                       )}
                     </div>
                   )}
@@ -1687,6 +2086,127 @@ export default function DatasetDetailPage() {
             );
           }}
         />
+      )}
+
+      {showRevisionModal && (
+        <ProposeRevisionModal
+          dataset={dataset}
+          onClose={() => {
+            setShowRevisionModal(false);
+            setEditingProposal(null);
+            setPendingProposalMetadata({});
+          }}
+          existingProposal={editingProposal || undefined}
+          initialProposedMetadata={pendingProposalMetadata}
+          reviewerNote={
+            editingProposal?.status === "changes_requested"
+              ? (editingProposal?.reviewer_note || editingProposal?.change_request_reason || null)
+              : null
+          }
+          onSuccess={(res) => {
+            setShowRevisionModal(false);
+            setEditingProposal(null);
+            setPendingProposalMetadata({});
+            setEditingSection(null);
+            setDraft({});
+            addToast(
+              res?.status === "draft"
+                ? "Revision proposal saved as draft!"
+                : "Revision proposal submitted for review!",
+              "success"
+            );
+            loadData();
+          }}
+        />
+      )}
+
+      {showHistoryDrawer && (
+        <VersionHistoryDrawer
+          dataset={dataset}
+          onClose={() => setShowHistoryDrawer(false)}
+        />
+      )}
+
+      {showVisibilityModal && (
+        <ChangeVisibilityModal
+          dataset={dataset}
+          currentUser={user}
+          onClose={() => setShowVisibilityModal(false)}
+          onSuccess={(newVisibility) => {
+            setDataset((prev) => ({ ...prev, visibility: newVisibility }));
+            addToast(`Dataset visibility successfully updated to ${newVisibility}!`, "success");
+            loadData();
+          }}
+        />
+      )}
+
+      {/* Request Revision Permission Modal (Path D: 3rd party requests edit access) */}
+      {showRevPermModal && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4">
+          <div className="bg-white rounded-2xl shadow-2xl max-w-md w-full p-6 space-y-4">
+            <div className="flex items-center justify-between">
+              <div className="flex items-center gap-2">
+                <div className="w-8 h-8 rounded-xl bg-blue-50 border border-blue-100 flex items-center justify-center text-blue-600">
+                  <GitBranch size={16} />
+                </div>
+                <h2 className="text-base font-bold text-slate-900">Request Revision Permission</h2>
+              </div>
+              <button
+                type="button"
+                onClick={() => setShowRevPermModal(false)}
+                className="text-gray-400 hover:text-gray-700"
+                aria-label="Close"
+              >
+                <X size={18} />
+              </button>
+            </div>
+            <p className="text-xs text-gray-500">
+              Send the dataset owner a request to let you propose a versioned revision. The owner will decide whether to approve or decline your request.
+            </p>
+            <div>
+              <label className="block text-xs font-semibold text-gray-700 mb-1">
+                Reason for revision <span className="text-red-500">*</span>
+              </label>
+              <textarea
+                rows={4}
+                value={revPermReason}
+                onChange={(e) => setRevPermReason(e.target.value)}
+                placeholder="Describe the changes you would like to propose and why they are needed..."
+                className="w-full px-3 py-2 rounded-xl border border-gray-200 text-xs focus:outline-none focus:border-blue-400 resize-none"
+              />
+            </div>
+            <div className="flex items-center justify-end gap-3 pt-2 border-t border-gray-100">
+              <button
+                type="button"
+                onClick={() => setShowRevPermModal(false)}
+                className="px-4 py-2 text-xs font-semibold text-gray-500 hover:text-slate-900 transition"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                disabled={revPermSubmitting || !revPermReason.trim()}
+                onClick={async () => {
+                  setRevPermSubmitting(true);
+                  try {
+                    await datasetsApi.requestRevisionPermission(dataset.id, { reason: revPermReason.trim() });
+                    addToast("Revision request sent to the dataset owner!", "success");
+                    setShowRevPermModal(false);
+                    setRevPermReason("");
+                  } catch (err) {
+                    addToast(err?.response?.data?.detail || "Failed to send revision request.", "error");
+                  } finally {
+                    setRevPermSubmitting(false);
+                  }
+                }}
+                className="inline-flex items-center gap-2 px-5 py-2 rounded-xl bg-blue-700 hover:bg-blue-800 text-white text-xs font-semibold transition disabled:opacity-50"
+              >
+                {revPermSubmitting ? <Loader2 size={13} className="animate-spin" /> : <GitBranch size={13} />}
+                Send Request
+              </button>
+            </div>
+          </div>
+        </div>
       )}
 
     </div>

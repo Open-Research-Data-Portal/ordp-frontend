@@ -59,6 +59,18 @@ export function getNotificationActionTitle(item, type, textBlob) {
   }
 
   // Reviews & Evaluation assignments
+  if (t.includes("new_version") || blob.includes("new published release") || blob.includes("new version")) {
+    return "New Version Published";
+  }
+  if (t.includes("changes_requested") || blob.includes("changes were requested") || blob.includes("changes requested")) {
+    return "Changes Requested by Reviewer";
+  }
+  if (blob.includes("withdrawn")) {
+    return "Dataset Release Withdrawn";
+  }
+  if (blob.includes("stale") || blob.includes("rebase")) {
+    return "Proposal Stale (Rebase Required)";
+  }
   if (t.includes("review_assign") || t.includes("assigned") || blob.includes("assigned to review") || blob.includes("assigned reviewer")) {
     return "Dataset Review Assigned";
   }

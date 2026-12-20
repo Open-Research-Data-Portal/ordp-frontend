@@ -29,6 +29,10 @@ import UserArchivedDatasetsPage from "../features/datasets/pages/UserArchivedDat
 import AdminSettingsPage from "../features/datasets/pages/AdminSettingsPage.jsx";
 import ReviewDatasetPage from "../features/datasets/pages/ReviewDatasetPage.jsx";
 import DatasetDetailPage from "../features/datasets/pages/Datasetdetailpage.jsx";
+import ReleaseDetailPage from "../features/datasets/pages/ReleaseDetailPage.jsx";
+import ProposalDetailPage from "../features/datasets/pages/ProposalDetailPage.jsx";
+import ProposalWorkspacePage from "../features/datasets/pages/ProposalWorkspacePage.jsx";
+import PidResolverPage from "../features/datasets/pages/PidResolverPage.jsx";
 import BrowseDatasetsPage from "../pages/BrowseDatasetsPage.jsx";
 import DatasetViewPage from "../pages/DatasetViewPage";
 import BookmarksPage from "../features/datasets/pages/BookmarksPage";
@@ -119,10 +123,19 @@ export default function AppRoutes() {
       <Route path="/invitations/:token" element={<AcceptInvitationPage />} />
       <Route path="/sharing/invitations/:token" element={<AcceptInvitationPage />} />
 
-      {/* Public dataset browsing */}
+      {/* Public dataset browsing and Persistent Identifiers */}
+      <Route path="/id/*" element={<PidResolverPage />} />
       <Route path="/datasets" element={<BrowseDatasetsPage />} />
-      <Route path="/datasets/:id" element={
-        <ProtectedRoute><DatasetViewPage /></ProtectedRoute>
+      <Route path="/datasets/:id" element={<DatasetViewPage />} />
+      <Route path="/datasets/:id/releases/:releaseId" element={<ReleaseDetailPage />} />
+      <Route path="/datasets/:id/proposals/new" element={
+        <ProtectedRoute><ProposalWorkspacePage /></ProtectedRoute>
+      } />
+      <Route path="/datasets/:id/proposals/:proposalId/edit" element={
+        <ProtectedRoute><ProposalWorkspacePage /></ProtectedRoute>
+      } />
+      <Route path="/datasets/:id/proposals/:proposalId" element={
+        <ProtectedRoute><ProposalDetailPage /></ProtectedRoute>
       } />
 
       {/* Protected */}

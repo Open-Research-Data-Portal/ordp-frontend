@@ -140,7 +140,13 @@ export default function PreReviewSummary({
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
               <div>
                 <span className="text-gray-400 block text-[11px] uppercase font-semibold">Primary Category</span>
-                <span className="font-semibold text-navy">{metadata.other_category || metadata.category_name || metadata.category_id || "General Research"}</span>
+                <span className="font-semibold text-navy">
+                  {metadata.other_category ||
+                    metadata.categoryName ||
+                    metadata.category_name ||
+                    (metadata.category_id && !/^[0-9a-f-]{36}$/i.test(metadata.category_id) ? metadata.category_id : null) ||
+                    "General Research"}
+                </span>
               </div>
               <div>
                 <span className="text-gray-400 block text-[11px] uppercase font-semibold">Academic Subject</span>

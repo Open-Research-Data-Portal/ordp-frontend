@@ -1,5 +1,10 @@
 export function formatApiError(err, fallback = "An unexpected error occurred.") {
-  const raw = err?.response?.data?.detail || err?.response?.data?.message || err?.message || fallback;
+  const raw =
+    err?.response?.data?.error?.message ||
+    err?.response?.data?.detail ||
+    err?.response?.data?.message ||
+    err?.message ||
+    fallback;
   
   const str = typeof raw === "string" ? raw : JSON.stringify(raw);
 

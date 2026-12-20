@@ -58,6 +58,7 @@ export default function ReviewerDashboardPage() {
   const [showRoleModal, setShowRoleModal] = useState(false);
 
   const [datasetQueue, setDatasetQueue] = useState([]);
+  const [proposals, setProposals] = useState([]);
   const [contentUpdates, setContentUpdates] = useState([]);
   const [revisionRequests, setRevisionRequests] = useState([]);
   const [accessRequests, setAccessRequests] = useState([]);
@@ -83,6 +84,7 @@ export default function ReviewerDashboardPage() {
           datasetsApi.getAccessRequestsQueue(), // 5
           datasetsApi.getMyReviews(),          // 6 — /admin-panel/my-reviews/
           datasetsApi.getAdminPendingReviews(), // 7 fallback
+          datasetsApi.getProposalQueue(),      // 8 — /admin-panel/proposals/queue/
         ]);
         if (!active) return;
 
@@ -122,6 +124,7 @@ export default function ReviewerDashboardPage() {
         if (results[4].status === "fulfilled") setRevisionRequests(normalizeList(results[4].value));
         if (results[5].status === "fulfilled") setAccessRequests(normalizeList(results[5].value));
         if (results[6].status === "fulfilled") setMyReviews(myReviewsList);
+        if (results[8]?.status === "fulfilled") setProposals(normalizeList(results[8].value));
       } catch {
         addToast("Failed to load reviewer metrics.", "error");
       } finally {
@@ -146,15 +149,17 @@ export default function ReviewerDashboardPage() {
   // ── Computed stats ───────────────────────────────────────────────────
   const pendingCounts = useMemo(() => ({
     datasets: overview?.assigned_datasets_pending ?? datasetQueue.length,
+    proposals: overview?.proposals_awaiting_my_vote ?? proposals.length,
     contentUpdates: overview?.content_updates_pending ?? contentUpdates.length,
     revisionRequests: overview?.revision_requests_awaiting_my_vote ?? revisionRequests.length,
     accessRequests: overview?.access_requests_awaiting_my_vote ?? accessRequests.length,
     total:
       (overview?.assigned_datasets_pending ?? datasetQueue.length)
+      + (overview?.proposals_awaiting_my_vote ?? proposals.length)
       + (overview?.content_updates_pending ?? contentUpdates.length)
       + (overview?.revision_requests_awaiting_my_vote ?? revisionRequests.length)
       + (overview?.access_requests_awaiting_my_vote ?? accessRequests.length),
-  }), [overview, datasetQueue, contentUpdates, revisionRequests, accessRequests]);
+  }), [overview, datasetQueue, proposals, contentUpdates, revisionRequests, accessRequests]);
 
   const reviewStats = useMemo(() => {
     const approved = metrics?.approved ?? metrics?.total_approved ?? myReviews.filter(r => String(r.decision || r.vote || r.status || "").toLowerCase() === "approved").length;
@@ -310,27 +315,27 @@ export default function ReviewerDashboardPage() {
                 className="bg-white hover:bg-slate-50 border border-border hover:border-red-300 rounded-2xl p-5 transition group shadow-xs"
               >
                 <div className="flex items-center justify-between mb-2">
-                  <span className="text-xs font-semibold text-red-700">Pending Datasets</span>
-                  <span className="w-2.5 h-2.5 rounded-full bg-red-500 animate-pulse" />
+                  <span className="text-xs font-semibold text-red-700">Initial Submissions</span>
+                  {pendingCounts.datasets > 0 && <span className="w-2.5 h-2.5 rounded-full bg-red-500 animate-pulse" />}
                 </div>
                 <p className="text-3xl font-bold text-red-600">{pendingCounts.datasets}</p>
                 <p className="text-xs text-gray-500 mt-1 flex items-center justify-between">
-                  <span>Awaiting peer decision</span>
+                  <span>Awaiting peer evaluation</span>
                   <ChevronRight className="w-4 h-4 text-gray-400 group-hover:translate-x-1 transition-transform" />
                 </p>
               </Link>
 
               <Link
-                to="/reviewer/review-queue?tab=content-updates"
+                to="/reviewer/review-queue?tab=proposals"
                 className="bg-white hover:bg-slate-50 border border-border hover:border-amber-300 rounded-2xl p-5 transition group shadow-xs"
               >
                 <div className="flex items-center justify-between mb-2">
-                  <span className="text-xs font-semibold text-amber-700">Content Updates</span>
-                  <span className="w-2.5 h-2.5 rounded-full bg-amber-500" />
+                  <span className="text-xs font-semibold text-amber-700">Revision Proposals</span>
+                  {pendingCounts.proposals > 0 && <span className="w-2.5 h-2.5 rounded-full bg-amber-500 animate-pulse" />}
                 </div>
-                <p className="text-3xl font-bold text-amber-600">{pendingCounts.contentUpdates}</p>
+                <p className="text-3xl font-bold text-amber-600">{pendingCounts.proposals}</p>
                 <p className="text-xs text-gray-500 mt-1 flex items-center justify-between">
-                  <span>Metadata & file updates</span>
+                  <span>New versions awaiting vote</span>
                   <ChevronRight className="w-4 h-4 text-gray-400 group-hover:translate-x-1 transition-transform" />
                 </p>
               </Link>
